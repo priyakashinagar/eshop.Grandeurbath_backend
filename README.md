@@ -22,6 +22,35 @@ address to `CORS_ORIGINS`.
 
 `npm test` runs the API tests against an in-memory database.
 
+## Deploy (Render, Railway or any Node host)
+
+- Build command: `npm install`
+- Start command: `npm start`
+- Node version: 20 or newer
+- Health check path: `/api/health`
+
+Environment variables to set on the host (never commit them):
+
+| Variable | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `MONGODB_URI` | your MongoDB Atlas connection string (Atlas > Network Access must allow the host, e.g. `0.0.0.0/0`) |
+| `JWT_SECRET` | a long random string (different from development) |
+| `CORS_ORIGINS` | the website address(es), e.g. `https://eshop-grandeurbath.vercel.app,https://www.grandeurbath.com` |
+| `WEBSITE_URL` | the website address, used in emails (password reset links) |
+| `PUBLIC_API_URL` | this API's own address, used for uploaded image links |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | test keys first, live keys when going live |
+| `RAZORPAY_WEBHOOK_SECRET` | after adding the webhook `<PUBLIC_API_URL>/api/payments/razorpay/webhook` in Razorpay |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `ADMIN_NOTIFY_EMAIL` | for real emails |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first admin, created by `npm run seed` |
+
+In production the server refuses to start without `MONGODB_URI` and a real `JWT_SECRET`, and online payment
+needs Razorpay keys (there is no mock mode). Uploaded images are saved in `UPLOAD_DIR` (default `uploads/`);
+on hosts with a temporary disk, attach a persistent disk or they are lost on redeploy.
+
+After the first deploy, run `npm run seed` once against the production database (it only adds what is missing),
+then set the website's `VITE_API_URL` to this API's address and redeploy the website.
+
 ## Which products the website shows
 
 The admin panel controls this:
