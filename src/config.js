@@ -8,7 +8,8 @@ export const config = {
   mongoUri: env.MONGODB_URI || '',
   jwtSecret: env.JWT_SECRET || 'dev-only-secret-change-me',
   jwtExpiresIn: env.JWT_EXPIRES_IN || '30d',
-  corsOrigins: (env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:4173').split(',').map((s) => s.trim()).filter(Boolean),
+  // Empty or * = any website may call the API (safe: auth uses Bearer tokens, not cookies). Or a comma separated list.
+  corsOrigins: (env.CORS_ORIGINS || '*').split(',').map((s) => s.trim()).filter(Boolean),
   razorpay: {
     keyId: env.RAZORPAY_KEY_ID || '',
     keySecret: env.RAZORPAY_KEY_SECRET || '',

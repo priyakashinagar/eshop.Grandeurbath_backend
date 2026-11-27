@@ -17,8 +17,8 @@ the dummy data (admin: `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`, or `admin@g
 `admin12345`). Everything is lost when it restarts. Production always needs `MONGODB_URI`.
 
 Then run the website from the parent folder with `npm run dev`. Vite forwards `/api` to port 5000.
-In production, set `VITE_API_URL` for the website to the deployed API address and add the website
-address to `CORS_ORIGINS`.
+In production, set `VITE_API_URL` for the website to the deployed API address. Any website may call the API
+unless `CORS_ORIGINS` lists specific addresses.
 
 `npm test` runs the API tests against an in-memory database.
 
@@ -43,7 +43,7 @@ Environment variables to set on the host (never commit them):
 | `NODE_ENV` | `production` |
 | `MONGODB_URI` | your MongoDB Atlas connection string (Atlas > Network Access must allow the host, e.g. `0.0.0.0/0`) |
 | `JWT_SECRET` | a long random string (different from development) |
-| `CORS_ORIGINS` | the website address(es), e.g. `https://eshop-grandeurbath.vercel.app,https://www.grandeurbath.com` |
+| `CORS_ORIGINS` | `*` (default, any website) or a comma separated list, e.g. `https://eshop-grandeurbath.vercel.app,https://www.grandeurbath.com` |
 | `WEBSITE_URL` | the website address, used in emails (password reset links) |
 | `PUBLIC_API_URL` | this API's own address, used for uploaded image links |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | test keys first, live keys when going live |

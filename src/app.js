@@ -22,7 +22,7 @@ export function createApp() {
   app.disable('x-powered-by')
   // Uploaded product images are shown on the website, which runs on another origin
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }))
-  app.use(cors({ origin: config.corsOrigins, credentials: false, exposedHeaders: ['X-Request-Id'] }))
+  app.use(cors({ origin: config.corsOrigins.includes('*') ? '*' : config.corsOrigins, credentials: false, exposedHeaders: ['X-Request-Id'] }))
   // Request id + user context for events, then one stored log per API call
   app.use(requestContext)
   app.use(requestLogger)
