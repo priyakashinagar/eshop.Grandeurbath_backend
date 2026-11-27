@@ -13,9 +13,9 @@ function fixDnsForSrv(uri) {
 }
 
 export async function connectDb(uri) {
-  if (!uri) throw new Error('MONGODB_URI is not set. Add it to server/.env or run `npm run dev:memory`.')
+  if (!uri) throw new Error('MONGODB_URI is not set. Add it to .env (or the hosting environment variables) or run `npm run dev:memory`.')
   if (/<db_username>|<db_password>/.test(uri)) {
-    throw new Error('MONGODB_URI in server/.env still has <db_username> / <db_password>. Replace them with your MongoDB Atlas database user and password, and save the file.')
+    throw new Error('MONGODB_URI still has <db_username> / <db_password>. Replace them with your MongoDB Atlas database user and password, and save the file.')
   }
   fixDnsForSrv(uri)
   mongoose.set('strictQuery', true)

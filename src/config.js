@@ -26,7 +26,8 @@ export const config = {
   // Used in emails and invoices to link back to the website and to uploaded images
   websiteUrl: (env.WEBSITE_URL || 'http://localhost:5173').replace(/\/$/, ''),
   publicApiUrl: (env.PUBLIC_API_URL || `http://localhost:${Number(env.PORT) || 5000}`).replace(/\/$/, ''),
-  uploadDir: env.UPLOAD_DIR || 'uploads',
+  // Vercel's disk is read-only except /tmp (files there are temporary)
+  uploadDir: env.UPLOAD_DIR || (env.VERCEL ? '/tmp/uploads' : 'uploads'),
   company: {
     name: 'Grandeur Bath',
     legal: 'Ishan Tubes Private Limited',

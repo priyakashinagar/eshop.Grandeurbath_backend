@@ -1,6 +1,6 @@
 # Grandeur Bath API
 
-Express + MongoDB backend for the website in the parent folder.
+Express + MongoDB backend for the Grandeur Bath website (separate repo, local folder `../renia_website`).
 
 ## Run it
 
@@ -21,6 +21,13 @@ In production, set `VITE_API_URL` for the website to the deployed API address an
 address to `CORS_ORIGINS`.
 
 `npm test` runs the API tests against an in-memory database.
+
+## Deploy on Vercel
+
+`api/index.js` is the serverless entry and `vercel.json` sends every path to it, so no build settings are needed
+(Framework Preset: Other). Set the same environment variables as below in Vercel > Settings > Environment Variables,
+then redeploy. MongoDB Atlas > Network Access must allow `0.0.0.0/0`, since Vercel has no fixed IP.
+Vercel's disk is temporary: uploaded images go to `/tmp` and disappear, so use a Node host or cloud storage for uploads.
 
 ## Deploy (Render, Railway or any Node host)
 
