@@ -1,6 +1,7 @@
 import { Router } from 'express'
+import rateLimit from 'express-rate-limit'
 import { z } from 'zod'
-import { Banner, Brand, Category, Coupon, Enquiry, Question, Review, Subscriber, Product } from '../models/index.js'
+import { Banner, Brand, Category, Coupon, Enquiry, Order, Question, Review, StockAlert, Subscriber, Product } from '../models/index.js'
 import { HttpError, optionalAuth, rules, validate } from '../middleware.js'
 import { checkPincode, couponDiscount, findWebsiteProduct, getWebsiteSettings, websiteProducts } from '../services.js'
 import { emit } from '../events.js'
@@ -49,7 +50,7 @@ r.get('/products', validate(listQuery, 'query'), async (req, res) => {
   if (!Object.keys(f).length) return res.json({ ok: true, total: list.length, products: list.map((p) => p.toPublic()) })
 
   if (f.q) {
-    const words = f.q.toLowerCase().split(/s+/)
+    const words = f.q.toLowerCase().split(/\s+/).filter(Boolean)
     list = list.filter((p) => words.every((w) => `${p.name} ${p.code} ${p.brand} ${p.type} ${p.cat} ${p.material} ${p.color}`.toLowerCase().includes(w)))
   }
   if (f.group) list = list.filter((p) => p.group === f.group)
@@ -143,6 +144,12 @@ r.get('/products/:id', async (req, res) => {
 
 /* Reviews */
 
+const publicReview = (x) => ({ id: x._id, name: x.name, rating: x.rating, text: x.text, verified: x.verified, helpful: x.helpful || 0, date: x.createdAt.toISOString().slice(0, 10) })
+
+// A logged-in reviewer who received this product in a delivered order gets the "Verified buyer" tag
+const boughtIt = async (user, slug) =>
+  Boolean(user && (await Order.exists({ $or: [{ user: user._id }, { 'customer.mobile': user.mobile }], status: 'delivered', 'items.id': slug })))
+
 r.get('/products/:id/reviews', async (req, res) => {
   const p = await findWebsiteProduct(req.params.id)
   if (!p) throw new HttpError(404, 'Product not found')
@@ -156,7 +163,7 @@ r.get('/products/:id/reviews', async (req, res) => {
     ok: true,
     count: Object.values(breakdown).reduce((a, b) => a + b, 0),
     breakdown,
-    reviews: list.map((x) => ({ id: x._id, name: x.name, rating: x.rating, text: x.text, verified: x.verified, date: x.createdAt.toISOString().slice(0, 10) })),
+    reviews: list.map(publicReview),
   })
 })
 
@@ -167,14 +174,35 @@ r.post(
   async (req, res) => {
     const p = await findWebsiteProduct(req.params.id)
     if (!p) throw new HttpError(404, 'Product not found')
-    const review = await Review.create({ ...req.body, product: p.slug, user: req.user?._id })
+    const review = await Review.create({ ...req.body, product: p.slug, user: req.user?._id, verified: await boughtIt(req.user, p.slug) })
     // Keep the product's average rating up to date
     const n = p.reviewsCount + 1
     await Product.updateOne({ _id: p._id }, { $set: { rating: Math.round(((p.rating * p.reviewsCount + review.rating) / n) * 10) / 10, reviewsCount: n } })
     emit('review.created', { entity: { type: 'product', id: p.code }, data: { reviewId: review._id.toString(), rating: review.rating, name: review.name } })
-    res.status(201).json({ ok: true, review: { id: review._id, name: review.name, rating: review.rating, text: review.text, verified: false, date: review.createdAt.toISOString().slice(0, 10) } })
+    res.status(201).json({ ok: true, review: publicReview(review) })
   },
 )
+
+// POST /reviews/:id/helpful: the website remembers votes so each shopper votes once per review
+const voteLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, message: { ok: false, message: 'Too many votes. Please try again later.' } })
+r.post('/reviews/:id/helpful', voteLimiter, async (req, res) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new HttpError(404, 'Review not found')
+  const review = await Review.findOneAndUpdate({ _id: req.params.id, approved: true }, { $inc: { helpful: 1 } }, { new: true })
+  if (!review) throw new HttpError(404, 'Review not found')
+  res.json({ ok: true, helpful: review.helpful })
+})
+
+/* Back in stock alerts */
+
+const alertLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, message: { ok: false, message: 'Too many requests. Please try again later.' } })
+r.post('/products/:id/notify', alertLimiter, validate(z.object({ email: rules.email })), async (req, res) => {
+  const p = await findWebsiteProduct(req.params.id)
+  if (!p) throw new HttpError(404, 'Product not found')
+  if (p.stock > 0) return res.json({ ok: true, inStock: true, message: 'Good news, this product is in stock now.' })
+  await StockAlert.updateOne({ product: p.slug, email: req.body.email, notifiedAt: null }, { $setOnInsert: { product: p.slug, email: req.body.email } }, { upsert: true })
+  emit('product.stock_alert_added', { entity: { type: 'product', id: p.code }, data: { email: req.body.email } })
+  res.status(201).json({ ok: true, message: 'We will email you as soon as it is back in stock.' })
+})
 
 /* Questions and answers */
 

@@ -61,7 +61,7 @@ export async function flushEvents() {
 
 // Every event the backend emits, for documentation and the admin log filter
 export const EVENTS = {
-  auth: ['auth.signup', 'auth.login', 'auth.login_failed', 'auth.password_changed', 'auth.password_reset_requested', 'auth.password_reset'],
+  auth: ['auth.signup', 'auth.login', 'auth.login_failed', 'auth.password_changed', 'auth.password_reset_requested', 'auth.password_reset', 'auth.otp_requested'],
   account: ['account.updated', 'account.address_added', 'account.address_updated', 'account.address_removed', 'account.cart_saved'],
   orders: [
     'order.placed',
@@ -76,7 +76,7 @@ export const EVENTS = {
     'order.refund_failed',
     'payment.webhook_received',
   ],
-  catalog: ['product.created', 'product.updated', 'product.deleted', 'product.visibility_changed', 'product.imported', 'content.created', 'content.updated', 'content.deleted', 'upload.created'],
+  catalog: ['product.created', 'product.updated', 'product.deleted', 'product.visibility_changed', 'product.imported', 'product.stock_alert_added', 'product.back_in_stock', 'content.created', 'content.updated', 'content.deleted', 'upload.created'],
   store: ['settings.updated', 'coupon.created', 'coupon.updated', 'coupon.deleted', 'coupon.applied'],
   customers: ['user.updated_by_admin', 'review.created', 'review.moderated', 'review.deleted', 'question.created', 'question.answered', 'question.deleted', 'enquiry.created', 'enquiry.updated', 'newsletter.subscribed'],
   system: ['system.error'],

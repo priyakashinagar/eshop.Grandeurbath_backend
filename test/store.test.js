@@ -77,11 +77,83 @@ describe('product search and filters', () => {
     assert.ok(res.body.products[0].price <= res.body.products[1].price)
     assert.ok(res.body.facets.brand.some((b) => b.value === 'AquaMax'))
 
-    const q = await request(app).get('/api/products').query({ q: 'cpvc pipe' })
+    const q = await request(app).get('/api/products').query({ q: 'cpvc  pipe' })
+    assert.ok(q.body.products.length > 0, 'multi-word search finds products')
     assert.ok(q.body.products.every((p) => /cpvc/i.test(p.name)))
     const multi = await request(app).get('/api/products').query({ brand: 'Delta,Kami', max: 5000 })
     assert.ok(multi.body.products.every((p) => ['Delta', 'Kami'].includes(p.brand) && p.price <= 5000))
     await request(app).get('/api/products').query({ sort: 'bogus' }).expect(400)
+  })
+})
+
+describe('reviews', () => {
+  test('helpful votes and verified buyer tag', async () => {
+    const p = await anyProduct()
+    const review = { name: 'Review Tester', rating: 5, text: 'Great finish and easy to fit.' }
+    const guest = await request(app).post(`/api/products/${p.id}/reviews`).send(review).expect(201)
+    assert.equal(guest.body.review.verified, false)
+    assert.equal(guest.body.review.helpful, 0)
+
+    const vote = await request(app).post(`/api/reviews/${guest.body.review.id}/helpful`).expect(200)
+    assert.equal(vote.body.helpful, 1)
+    await request(app).post('/api/reviews/not-an-id/helpful').expect(404)
+    const listed = (await request(app).get(`/api/products/${p.id}/reviews`)).body.reviews.find((r) => r.id === guest.body.review.id)
+    assert.equal(listed.helpful, 1)
+
+    // The buyer receives the product, then reviews it
+    const order = (await request(app).post('/api/orders').set(buyer).send({ items: [{ id: p.id, qty: 1 }], customer: { ...customer, mobile: '9700000001' }, address, payment: 'cod' }).expect(201)).body.order
+    for (const status of ['confirmed', 'shipped', 'out_for_delivery', 'delivered']) await request(app).patch(`/api/admin/orders/${order.id}/status`).set(admin).send({ status }).expect(200)
+    const bought = await request(app).post(`/api/products/${p.id}/reviews`).set(buyer).send(review).expect(201)
+    assert.equal(bought.body.review.verified, true)
+  })
+})
+
+describe('login with OTP', () => {
+  test('code by email logs in; wrong or reused codes fail', async () => {
+    const unknown = await request(app).post('/api/auth/otp/request').send({ id: '9000000009' }).expect(200)
+    assert.equal(unknown.headers['x-test-otp'], undefined, 'no code for unknown accounts')
+
+    const sent = await request(app).post('/api/auth/otp/request').send({ id: '9700000001' }).expect(200)
+    const code = sent.headers['x-test-otp']
+    assert.match(code, /^[0-9]{6}$/)
+    await request(app).post('/api/auth/otp/request').send({ id: '9700000001' }).expect(429)
+
+    const wrong = code === '111111' ? '222222' : '111111'
+    await request(app).post('/api/auth/otp/verify').send({ id: '9700000001', code: wrong }).expect(400)
+    const ok = await request(app).post('/api/auth/otp/verify').send({ id: 'buyer.account@test.local', code }).expect(200)
+    assert.ok(ok.body.token)
+    assert.equal(ok.body.user.mobile, '9700000001')
+    await request(app).post('/api/auth/otp/verify').send({ id: '9700000001', code }).expect(400)
+  })
+})
+
+describe('back in stock alerts', () => {
+  test('customers are notified once when stock returns', async () => {
+    const { Product, StockAlert } = await import('../src/models/index.js')
+    const p = await Product.findOne({ showOnWebsite: true, active: true, stock: { $gt: 0 } })
+    await request(app).post(`/api/products/${p.slug}/notify`).send({ email: 'waiting@test.local' }).expect(200) // still in stock
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ stock: 0 }).expect(200)
+    await request(app).post(`/api/products/${p.slug}/notify`).send({ email: 'waiting@test.local' }).expect(201)
+    await request(app).post(`/api/products/${p.slug}/notify`).send({ email: 'waiting@test.local' }).expect(201)
+    assert.equal(await StockAlert.countDocuments({ product: p.slug, notifiedAt: null }), 1, 'no duplicate alerts')
+
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ stock: 5 }).expect(200)
+    assert.equal(await StockAlert.countDocuments({ product: p.slug, notifiedAt: null }), 0)
+    assert.equal(await StockAlert.countDocuments({ product: p.slug, notifiedAt: { $ne: null } }), 1)
+  })
+})
+
+describe('shipment details', () => {
+  test('expected delivery on order, courier details when shipped', async () => {
+    const p = await anyProduct()
+    const order = (await request(app).post('/api/orders').set(buyer).send({ items: [{ id: p.id, qty: 1 }], customer: { ...customer, mobile: '9700000001' }, address, payment: 'cod' }).expect(201)).body.order
+    assert.ok(new Date(order.expectedBy) > new Date())
+    assert.equal(order.shipment, undefined)
+    await request(app).patch(`/api/admin/orders/${order.id}/status`).set(admin).send({ status: 'shipped', courier: 'Delhivery', awb: 'DL123456', trackingUrl: 'not a url' }).expect(400)
+    const shipped = await request(app).patch(`/api/admin/orders/${order.id}/status`).set(admin).send({ status: 'shipped', courier: 'Delhivery', awb: 'DL123456', trackingUrl: 'https://www.delhivery.com/track/package/DL123456' }).expect(200)
+    assert.deepEqual(shipped.body.order.shipment, { courier: 'Delhivery', awb: 'DL123456', trackingUrl: 'https://www.delhivery.com/track/package/DL123456' })
+    const tracked = await request(app).get('/api/orders/track').query({ id: order.id, mobile: '9700000001' }).expect(200)
+    assert.equal(tracked.body.order.shipment.awb, 'DL123456')
   })
 })
 

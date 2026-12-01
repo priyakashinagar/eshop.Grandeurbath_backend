@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { config } from '../config.js'
 import { Banner, Brand, Category, Enquiry, Order, Product, Question, Review, User } from '../models/index.js'
 import { HttpError, requireAdmin, validate } from '../middleware.js'
-import { restoreStock } from '../services.js'
+import { notifyBackInStock, restoreStock } from '../services.js'
 import { emit } from '../events.js'
 import { diff } from '../logging.js'
 import { startRefund } from './orders.js'
@@ -195,6 +195,8 @@ r.post('/admin/products/import', validate(z.object({ products: z.array(z.unknown
     if (out.upsertedCount) result.created += 1
     else result.updated += 1
   }
+  const restocked = await Product.find({ code: { $in: req.body.products.map((x) => x?.code).filter((c) => typeof c === 'string') }, stock: { $gt: 0 } }).select('slug')
+  await notifyBackInStock(restocked.map((p) => p.slug))
   emit('product.imported', { entity: { type: 'product', id: 'import' }, data: { received: req.body.products.length, created: result.created, updated: result.updated, errors: result.errors.slice(0, 20) } })
   res.json({ ok: true, ...result })
 })

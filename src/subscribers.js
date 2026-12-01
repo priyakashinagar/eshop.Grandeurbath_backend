@@ -35,6 +35,8 @@ export function registerSubscribers() {
   on('order.return_updated', ({ payload }) => mails.returnUpdate(payload.order))
   on('auth.password_reset_requested', ({ payload }) => mails.passwordReset(payload.user, payload.link))
   on('enquiry.created', ({ payload }) => mails.adminNewEnquiry(payload.enquiry))
+  on('auth.otp_requested', ({ payload }) => mails.loginOtp(payload.user, payload.code, payload.minutes))
+  on('product.back_in_stock', ({ payload }) => Promise.all(payload.emails.map((email) => mails.backInStock(payload.product, email))))
 
   // 3. Server errors are also printed for whoever watches the server console
   on('system.error', (e) => console.error(`[${e.requestId}] ${e.data.method} ${e.data.path}: ${e.data.message}`))

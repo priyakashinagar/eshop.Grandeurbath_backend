@@ -26,6 +26,10 @@ const userSchema = new mongoose.Schema(
     active: { type: Boolean, default: true }, // admin can block an account
     resetTokenHash: { type: String, select: false },
     resetTokenExpires: { type: Date, select: false },
+    // One-time login code sent by email
+    otpHash: { type: String, select: false },
+    otpExpires: { type: Date, select: false },
+    otpTries: { type: Number, select: false },
   },
   { timestamps: true },
 )

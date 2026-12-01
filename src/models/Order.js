@@ -73,6 +73,9 @@ const orderSchema = new mongoose.Schema(
       at: Date,
     },
     invoiceNo: String,
+    expectedBy: Date, // delivery estimate for the pincode when the order was placed
+    // Courier details, set by the admin when the order ships
+    shipment: { courier: String, awb: String, trackingUrl: String },
   },
   { timestamps: true },
 )
@@ -97,6 +100,8 @@ orderSchema.methods.toPublic = function toPublic() {
     returnRequest: o.returnRequest?.status ? o.returnRequest : undefined,
     refund: o.refund?.status ? o.refund : undefined,
     invoiceNo: o.invoiceNo,
+    expectedBy: o.expectedBy,
+    shipment: o.shipment?.courier || o.shipment?.awb ? o.shipment : undefined,
   }
 }
 

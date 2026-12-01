@@ -82,6 +82,8 @@ Send `Authorization: Bearer <token>` for logged-in routes. Guests prove an order
 | GET | /api/products/:id | One product (slug or SKU) |
 | GET, POST | /api/products/:id/reviews | Reviews; posting updates the rating |
 | GET, POST | /api/products/:id/questions | Questions and answers |
+| POST | /api/reviews/:id/helpful | "Helpful" vote on a review; returns the new count |
+| POST | /api/products/:id/notify | Out of stock: `{ email }` gets one email when stock is back (admin edit, import, cancel or return) |
 | GET | /api/categories | Groups with their sub-categories |
 | GET | /api/brands | Brands |
 | GET | /api/banners | Home banners `{ hero, side }` (scheduled ones only when live) |
@@ -97,6 +99,7 @@ Send `Authorization: Bearer <token>` for logged-in routes. Guests prove an order
 | Method | Path | What |
 |---|---|---|
 | POST | /api/auth/signup, /api/auth/login | Returns `{ token, user }` |
+| POST | /api/auth/otp/request, /api/auth/otp/verify | Login with a 6 digit code emailed to the account: `{ id }`, then `{ id, code }` (10 minutes, 5 tries) |
 | POST | /api/auth/forgot-password | Emails a reset link to `WEBSITE_URL/reset-password?token=...` |
 | POST | /api/auth/reset-password | `{ token, password }`, link valid 30 minutes, single use |
 | GET, PUT | /api/me | Profile |
@@ -132,7 +135,7 @@ Send `Authorization: Bearer <token>` for logged-in routes. Guests prove an order
 | POST | /api/admin/uploads | Multipart `files` (JPG, PNG, WEBP, MP4, 5 MB each); returns URLs |
 | GET, POST, PATCH, DELETE | /api/admin/categories, /api/admin/brands, /api/admin/banners | Store content |
 | GET | /api/admin/orders | Orders (`?status=`) |
-| PATCH | /api/admin/orders/:id/status | confirmed, shipped, out_for_delivery, delivered, cancelled (emails the customer) |
+| PATCH | /api/admin/orders/:id/status | confirmed, shipped, out_for_delivery, delivered, cancelled (emails the customer). Optional `courier`, `awb`, `trackingUrl`, `expectedBy`: shown to the customer and in the email |
 | POST | /api/admin/orders/:id/refund | Refund through Razorpay, or record a manual / COD refund |
 | GET | /api/admin/returns | Return requests |
 | PATCH | /api/admin/returns/:id | approved, rejected, received (stock back), refunded |

@@ -107,8 +107,9 @@ export const Review = model(
       name: { type: String, required: true, trim: true },
       rating: { type: Number, required: true, min: 1, max: 5 },
       text: { type: String, required: true, trim: true },
-      verified: { type: Boolean, default: false },
+      verified: { type: Boolean, default: false }, // the reviewer received this product in a delivered order
       approved: { type: Boolean, default: true },
+      helpful: { type: Number, default: 0, min: 0 }, // "Helpful" votes from shoppers
     },
     { timestamps: true },
   ),
@@ -141,6 +142,19 @@ export const Enquiry = model(
       message: String,
       items: [{ _id: false, code: String, name: String, qty: Number }],
       status: { type: String, enum: ['new', 'contacted', 'closed'], default: 'new' },
+    },
+    { timestamps: true },
+  ),
+)
+
+// "Notify me" requests for out-of-stock products; each is emailed once when stock comes back
+export const StockAlert = model(
+  'StockAlert',
+  new Schema(
+    {
+      product: { type: String, required: true, index: true }, // product slug
+      email: { type: String, required: true, lowercase: true, trim: true },
+      notifiedAt: { type: Date, default: null },
     },
     { timestamps: true },
   ),

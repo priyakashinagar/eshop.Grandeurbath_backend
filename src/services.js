@@ -1,7 +1,8 @@
 import crypto from 'node:crypto'
 import Razorpay from 'razorpay'
 import { config, razorpayEnabled } from './config.js'
-import { Coupon, Product, Setting } from './models/index.js'
+import { Coupon, Product, Setting, StockAlert } from './models/index.js'
+import { emit } from './events.js'
 
 /* ---------------- Website product visibility ---------------- */
 
@@ -136,6 +137,19 @@ export async function deductStock(items) {
 
 export async function restoreStock(items) {
   for (const it of items) await Product.updateOne({ slug: it.id }, { $inc: { stock: it.qty, sold: -it.qty } })
+  await notifyBackInStock(items.map((it) => it.id))
+}
+
+// Emails everyone waiting for these products (by slug) once they are on the website with stock again
+export async function notifyBackInStock(slugs) {
+  const waiting = await StockAlert.find({ product: { $in: slugs }, notifiedAt: null })
+  if (!waiting.length) return
+  const ready = await Product.find({ slug: { $in: [...new Set(waiting.map((a) => a.product))] }, stock: { $gt: 0 }, active: true, showOnWebsite: true })
+  for (const p of ready) {
+    const alerts = waiting.filter((a) => a.product === p.slug)
+    await StockAlert.updateMany({ _id: { $in: alerts.map((a) => a._id) } }, { $set: { notifiedAt: new Date() } })
+    emit('product.back_in_stock', { actor: { type: 'system' }, entity: { type: 'product', id: p.code }, data: { notified: alerts.length, stock: p.stock }, payload: { product: p, emails: alerts.map((a) => a.email) } })
+  }
 }
 
 /* ---------------- Razorpay ---------------- */

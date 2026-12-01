@@ -58,12 +58,34 @@ export const mails = {
       html: layout(`Thank you, ${o.customer.name.split(' ')[0]}!`, `<p>Your order <b>${esc(o.orderNo)}</b> is placed (${o.payment === 'cod' ? 'Cash on delivery' : 'Paid online'}).</p>${itemsTable(o)}<p>Deliver to: ${esc(o.address.line1)}, ${esc(o.address.city)}, ${esc(o.address.state)} ${esc(o.address.pincode)}</p><p><a href="${config.websiteUrl}/track-order" style="color:#ae7714">Track your order</a></p>`),
     }),
 
-  orderStatus: (o, note) =>
-    sendMail({
+  orderStatus: (o, note) => {
+    const s = o.shipment
+    const ship = s?.courier || s?.awb ? `Courier: ${s.courier || '-'}${s.awb ? `, tracking number ${s.awb}` : ''}` : ''
+    return sendMail({
       to: o.customer.email,
       subject: `Order ${o.orderNo} ${statusText[o.status] || 'was updated'}`,
-      text: `Your order ${o.orderNo} ${statusText[o.status] || 'was updated'}.${note ? ` ${note}` : ''}`,
-      html: layout('Order update', `<p>Your order <b>${esc(o.orderNo)}</b> ${statusText[o.status] || 'was updated'}.</p>${note ? `<p>${esc(note)}</p>` : ''}<p><a href="${config.websiteUrl}/track-order" style="color:#ae7714">Track your order</a></p>`),
+      text: `Your order ${o.orderNo} ${statusText[o.status] || 'was updated'}.${note ? ` ${note}` : ''}${ship ? ` ${ship}.` : ''}${s?.trackingUrl ? ` Track: ${s.trackingUrl}` : ''}`,
+      html: layout(
+        'Order update',
+        `<p>Your order <b>${esc(o.orderNo)}</b> ${statusText[o.status] || 'was updated'}.</p>${note ? `<p>${esc(note)}</p>` : ''}${ship ? `<p>${esc(ship)}</p>` : ''}<p><a href="${esc(s?.trackingUrl || `${config.websiteUrl}/track-order`)}" style="color:#ae7714">Track your order</a></p>`,
+      ),
+    })
+  },
+
+  loginOtp: (user, code, minutes) =>
+    sendMail({
+      to: user.email,
+      subject: `${code} is your Grandeur Bath login code`,
+      text: `Your Grandeur Bath login code is ${code}. It is valid for ${minutes} minutes. Do not share it with anyone.`,
+      html: layout('Your login code', `<p>Use this code to log in. It is valid for ${minutes} minutes.</p><p style="font-size:30px;font-weight:bold;letter-spacing:8px;margin:16px 0">${code}</p><p style="font-size:12px;color:#666">Never share this code. If you did not try to log in, you can ignore this email.</p>`),
+    }),
+
+  backInStock: (p, email) =>
+    sendMail({
+      to: email,
+      subject: `Back in stock: ${p.name}`,
+      text: `${p.name} is back in stock at ${inr(p.price)}. Buy it here: ${config.websiteUrl}/product/${p.slug}`,
+      html: layout('It is back in stock', `<p><b>${esc(p.name)}</b> is available again at <b>${inr(p.price)}</b>. Stock is limited.</p><p><a href="${config.websiteUrl}/product/${encodeURIComponent(p.slug)}" style="display:inline-block;background:#ae7714;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Buy now</a></p>`),
     }),
 
   returnUpdate: (o) =>

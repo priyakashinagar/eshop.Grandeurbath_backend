@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { Coupon, Enquiry, Order, ORDER_STATUSES, Product, Question, Review, Setting, Subscriber } from '../models/index.js'
 import { HttpError, requireAdmin, validate } from '../middleware.js'
-import { getWebsiteSettings, restoreStock, websiteProducts } from '../services.js'
+import { getWebsiteSettings, restoreStock, websiteProducts, notifyBackInStock } from '../services.js'
 import { emit } from '../events.js'
 import { diff } from '../logging.js'
 import { startRefund } from './orders.js'
@@ -103,6 +103,7 @@ r.patch('/admin/products/:id', validate(productFields.partial()), async (req, re
   Object.assign(p, req.body)
   if (p.price > p.mrp) throw new HttpError(400, 'Selling price cannot be more than MRP')
   await p.save()
+  if (before.stock <= 0 && p.stock > 0) await notifyBackInStock([p.slug])
   emit('product.updated', { entity: { type: 'product', id: p.code }, changes: diff(before, p.toObject(), Object.keys(req.body)) })
   res.json({ ok: true, product: adminView(p) })
 })
@@ -138,7 +139,17 @@ r.get('/admin/orders', async (req, res) => {
 
 r.patch(
   '/admin/orders/:id/status',
-  validate(z.object({ status: z.enum(ORDER_STATUSES.filter((s) => s !== 'payment_pending')), note: z.string().trim().max(300).optional() })),
+  validate(
+    z.object({
+      status: z.enum(ORDER_STATUSES.filter((s) => s !== 'payment_pending')),
+      note: z.string().trim().max(300).optional(),
+      // Optional courier details, usually sent with "shipped"
+      courier: z.string().trim().max(80).optional(),
+      awb: z.string().trim().max(60).optional(),
+      trackingUrl: z.url().max(500).optional(),
+      expectedBy: z.coerce.date().optional(),
+    }),
+  ),
   async (req, res) => {
     const order = await Order.findOne({ orderNo: req.params.id })
     if (!order) throw new HttpError(404, 'Order not found')
@@ -152,6 +163,9 @@ r.patch(
     }
     order.status = req.body.status
     order.statusHistory.push({ status: req.body.status, note: req.body.note })
+    const { courier, awb, trackingUrl, expectedBy } = req.body
+    if (courier || awb || trackingUrl) order.shipment = { ...order.shipment?.toObject?.(), ...(courier && { courier }), ...(awb && { awb }), ...(trackingUrl && { trackingUrl }) }
+    if (expectedBy) order.expectedBy = expectedBy
     if (req.body.status === 'delivered') {
       order.deliveredAt = new Date()
       if (order.payment === 'cod') order.paymentStatus = 'paid'

@@ -126,6 +126,7 @@ r.post('/orders', orderLimiter, optionalAuth, loginToOrder, validate(orderSchema
     payment,
     status: payment === 'cod' ? 'placed' : 'payment_pending',
     statusHistory: [{ status: payment === 'cod' ? 'placed' : 'payment_pending' }],
+    expectedBy: new Date(Date.now() + pin.days * 864e5),
   })
 
   if (payment === 'cod') {

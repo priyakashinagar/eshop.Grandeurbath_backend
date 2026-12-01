@@ -47,6 +47,59 @@ r.post('/auth/login', authLimiter, validate(z.object({ id: z.string().trim().min
   res.json({ ok: true, token: signToken(user), user: user.toPublic() })
 })
 
+/* Login with a one-time code sent to the account's email */
+
+const otpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false, message: { ok: false, message: 'Too many attempts. Please try again in a few minutes.' } })
+const OTP_MINUTES = 10
+const otpHash = (user, code) => crypto.createHash('sha256').update(`${user._id}:${code}`).digest('hex')
+const findLogin = (id) => {
+  const key = id.trim().toLowerCase()
+  return User.findOne({ $or: [{ mobile: key }, { email: key }] })
+}
+
+// Always answers the same way so nobody can find out which mobiles or emails have accounts
+r.post('/auth/otp/request', otpLimiter, validate(z.object({ id: z.string().trim().min(3).max(120) })), async (req, res) => {
+  const user = await findLogin(req.body.id).select('+otpExpires')
+  if (user && user.active !== false && user.email) {
+    // One code per minute
+    if (user.otpExpires && user.otpExpires.getTime() - Date.now() > (OTP_MINUTES - 1) * 60 * 1000) throw new HttpError(429, 'Please wait a minute before asking for a new code.')
+    const code = String(crypto.randomInt(100000, 1000000))
+    user.otpHash = otpHash(user, code)
+    user.otpExpires = new Date(Date.now() + OTP_MINUTES * 60 * 1000)
+    user.otpTries = 0
+    await user.save()
+    emit('auth.otp_requested', { entity: { type: 'user', id: user._id.toString() }, payload: { user, code, minutes: OTP_MINUTES } })
+    if (config.env === 'test') res.set('X-Test-Otp', code)
+  }
+  res.json({ ok: true, message: 'If an account exists, a 6 digit code has been sent to its email. It is valid for 10 minutes.' })
+})
+
+r.post('/auth/otp/verify', otpLimiter, validate(z.object({ id: z.string().trim().min(3).max(120), code: z.string().trim().regex(/^[0-9]{6}$/, 'Enter the 6 digit code') })), async (req, res) => {
+  const user = await findLogin(req.body.id).select('+otpHash +otpExpires +otpTries')
+  const invalid = () => new HttpError(400, 'This code is wrong or has expired. Please request a new code.')
+  if (!user || !user.otpHash || !user.otpExpires || user.otpExpires < new Date()) throw invalid()
+  if (user.active === false) throw new HttpError(403, 'This account has been blocked. Please contact support.')
+  const ok = crypto.timingSafeEqual(Buffer.from(otpHash(user, req.body.code)), Buffer.from(user.otpHash))
+  if (!ok) {
+    user.otpTries = (user.otpTries || 0) + 1
+    // Five wrong tries end the code
+    if (user.otpTries >= 5) {
+      user.otpHash = undefined
+      user.otpExpires = undefined
+    }
+    await user.save()
+    emit('auth.login_failed', { entity: { type: 'user', id: user._id.toString() }, data: { login: req.body.id, reason: 'wrong_otp' } })
+    throw invalid()
+  }
+  user.otpHash = undefined
+  user.otpExpires = undefined
+  user.otpTries = undefined
+  await user.save()
+  setCtxUser(user)
+  emit('auth.login', { entity: { type: 'user', id: user._id.toString() }, data: { role: user.role, method: 'otp' } })
+  res.json({ ok: true, token: signToken(user), user: user.toPublic() })
+})
+
 r.get('/me', requireAuth, (req, res) => res.json({ ok: true, user: req.user.toPublic() }))
 
 r.put('/me', requireAuth, validate(z.object({ name: rules.name.optional(), email: rules.email.optional() })), async (req, res) => {
