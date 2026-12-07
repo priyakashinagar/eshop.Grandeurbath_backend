@@ -296,3 +296,72 @@ describe('razorpay webhook', () => {
     assert.equal(o.paymentStatus, 'paid')
   })
 })
+
+describe('dispatch messages', () => {
+  const place = async () => {
+    const p = await anyProduct()
+    return (await request(app).post('/api/orders').set(buyer).send({ items: [{ id: p.id, qty: 1 }], customer: { ...customer, mobile: '9700000001' }, address, payment: 'cod' }).expect(201)).body.order
+  }
+
+  test('party arranges transport: packed message, status confirmed', async () => {
+    const order = await place()
+    const res = await request(app).post(`/api/admin/orders/${order.id}/dispatch`).set(admin).send({ mode: 'party_transport' }).expect(200)
+    assert.equal(res.body.order.status, 'confirmed')
+    assert.equal(res.body.order.dispatch.mode, 'party_transport')
+    assert.equal(
+      res.body.message,
+      `Hello ${customer.name},\nYour order ${order.id} is packed and ready for dispatch! 📦✨\nPlease arrange transport for pickup at your convenience. Kindly share the vehicle and driver details with us in advance so we can ensure a smooth loading process.\n\nThank you for choosing Grandeur Bath!`,
+    )
+    assert.ok(res.body.whatsappUrl.startsWith('https://wa.me/919700000001?text='))
+    await request(app).post(`/api/admin/orders/${order.id}/dispatch`).send({ mode: 'party_transport' }).expect(401)
+  })
+
+  test('party pays freight: needs vehicle and driver, status shipped', async () => {
+    const order = await place()
+    await request(app).post(`/api/admin/orders/${order.id}/dispatch`).set(admin).send({ mode: 'freight_to_pay', vehicleNo: 'UP14AB1234' }).expect(400)
+    const res = await request(app)
+      .post(`/api/admin/orders/${order.id}/dispatch`)
+      .set(admin)
+      .send({ mode: 'freight_to_pay', vehicleNo: 'up14ab1234', driverName: 'Ramesh Kumar', driverPhone: '9876543210', freightAmount: 1500 })
+      .expect(200)
+    assert.equal(res.body.order.status, 'shipped')
+    assert.equal(
+      res.body.message,
+      `Dear ${customer.name},\nYour order ${order.id} has been dispatched.\nVehicle: UP14AB1234, Driver: Ramesh Kumar (9876543210).\nPayable freight charges: ₹1,500 upon delivery.\nPlease arrange unloading at site.\n\nThank you for choosing Grandeur Bath!`,
+    )
+    const tracked = (await request(app).get('/api/orders/track').query({ id: order.id, mobile: '9700000001' })).body.order
+    assert.equal(tracked.dispatch.driverName, 'Ramesh Kumar')
+
+    await request(app).post(`/api/orders/${order.id}/cancel`).set(buyer).expect(400) // shipped orders cannot be cancelled
+  })
+
+  test('cancelled orders cannot be dispatched', async () => {
+    const order = await place()
+    await request(app).post(`/api/orders/${order.id}/cancel`).set(buyer).expect(200)
+    await request(app).post(`/api/admin/orders/${order.id}/dispatch`).set(admin).send({ mode: 'party_transport' }).expect(400)
+  })
+})
+
+describe('admin edits keep fields they do not send', () => {
+  test('toggling a product, coupon or banner does not reset stock, minimum or placement', async () => {
+    const { Product } = await import('../src/models/index.js')
+    const p = await Product.findOne({ stock: { $gt: 0 } })
+    const stock = p.stock
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ showOnWebsite: !p.showOnWebsite }).expect(200)
+    assert.equal((await Product.findById(p._id)).stock, stock)
+
+    await request(app).post('/api/admin/products/import').set(admin).send({ products: [{ code: p.code, name: p.name, brand: p.brand, group: p.group, cat: p.cat, type: p.type, mrp: p.mrp, price: p.price }] }).expect(200)
+    assert.equal((await Product.findById(p._id)).stock, stock, 'import without a stock column keeps stock')
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ showOnWebsite: p.showOnWebsite }).expect(200)
+
+    const c = (await request(app).post('/api/admin/coupons').set(admin).send({ code: 'KEEPMIN', type: 'flat', value: 100, min: 2000 }).expect(201)).body.coupon
+    const paused = (await request(app).patch(`/api/admin/coupons/${c._id}`).set(admin).send({ active: false }).expect(200)).body.coupon
+    assert.equal(paused.min, 2000)
+    await request(app).delete(`/api/admin/coupons/${c._id}`).set(admin).expect(200)
+
+    const b = (await request(app).post('/api/admin/banners').set(admin).send({ title: 'Side Promo', placement: 'side' }).expect(201)).body.item
+    const off = (await request(app).patch(`/api/admin/banners/${b._id}`).set(admin).send({ active: false }).expect(200)).body.item
+    assert.equal(off.placement, 'side')
+    await request(app).delete(`/api/admin/banners/${b._id}`).set(admin).expect(200)
+  })
+})

@@ -32,6 +32,7 @@ export function registerSubscribers() {
   })
   on('order.status_changed', ({ payload, data }) => mails.orderStatus(payload.order, data.note))
   on('order.cancelled', ({ payload }) => mails.orderStatus(payload.order))
+  on('order.dispatched', ({ payload }) => mails.dispatch(payload.order))
   on('order.return_updated', ({ payload }) => mails.returnUpdate(payload.order))
   on('auth.password_reset_requested', ({ payload }) => mails.passwordReset(payload.user, payload.link))
   on('enquiry.created', ({ payload }) => mails.adminNewEnquiry(payload.enquiry))

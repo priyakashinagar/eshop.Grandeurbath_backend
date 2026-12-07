@@ -49,7 +49,38 @@ const statusText = {
   cancelled: 'has been cancelled',
 }
 
+// Dispatch messages to the party (client). The same text is used for email and for WhatsApp.
+export function dispatchMessage(o) {
+  const d = o.dispatch
+  if (d.mode === 'party_transport') {
+    return {
+      subject: `Order ${o.orderNo} is packed and ready for dispatch`,
+      text: `Hello ${o.customer.name},
+Your order ${o.orderNo} is packed and ready for dispatch! 📦✨
+Please arrange transport for pickup at your convenience. Kindly share the vehicle and driver details with us in advance so we can ensure a smooth loading process.
+
+Thank you for choosing Grandeur Bath!`,
+    }
+  }
+  return {
+    subject: `Order ${o.orderNo} has been dispatched`,
+    text: `Dear ${o.customer.name},
+Your order ${o.orderNo} has been dispatched.
+Vehicle: ${d.vehicleNo}, Driver: ${d.driverName} (${d.driverPhone}).
+Payable freight charges: ${inr(d.freightAmount)} upon delivery.
+Please arrange unloading at site.
+
+Thank you for choosing Grandeur Bath!`,
+  }
+}
+
 export const mails = {
+  dispatch: (o) => {
+    const { subject, text } = dispatchMessage(o)
+    const html = layout(subject, text.split('\n').map((line) => (line ? `<p style="margin:0 0 6px">${esc(line)}</p>` : '<br>')).join(''))
+    return sendMail({ to: o.customer.email, subject, text, html })
+  },
+
   orderPlaced: (o) =>
     sendMail({
       to: o.customer.email,

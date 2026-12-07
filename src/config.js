@@ -28,6 +28,14 @@ export const config = {
   websiteUrl: (env.WEBSITE_URL || 'http://localhost:5173').replace(/\/$/, ''),
   publicApiUrl: (env.PUBLIC_API_URL || `http://localhost:${Number(env.PORT) || 5000}`).replace(/\/$/, ''),
   // Vercel's disk is read-only except /tmp (files there are temporary)
+  // Company product API (ERP). Products are copied into the database by src/productSync.js.
+  // PRODUCT_API_URL empty = no sync (the admin manages products by hand).
+  productApi: {
+    url: env.PRODUCT_API_URL ?? 'https://api.gb-itpl.in/api/product/all',
+    everyHours: Number(env.PRODUCT_SYNC_HOURS) || 6, // automatic sync interval on a normal Node host
+    timeoutMs: Number(env.PRODUCT_API_TIMEOUT_MS) || 60000,
+  },
+  cronSecret: env.CRON_SECRET || '', // Vercel sends it as "Authorization: Bearer <CRON_SECRET>" on cron calls
   uploadDir: env.UPLOAD_DIR || (env.VERCEL ? '/tmp/uploads' : 'uploads'),
   company: {
     name: 'Grandeur Bath',

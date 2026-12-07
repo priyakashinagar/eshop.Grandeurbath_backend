@@ -1,4 +1,6 @@
 {
   "framework": null,
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
+  "functions": { "api/index.js": { "maxDuration": 60 } },
+  "crons": [{ "path": "/api/cron/product-sync", "schedule": "30 0 * * *" }]
 }

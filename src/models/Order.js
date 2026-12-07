@@ -76,6 +76,16 @@ const orderSchema = new mongoose.Schema(
     expectedBy: Date, // delivery estimate for the pincode when the order was placed
     // Courier details, set by the admin when the order ships
     shipment: { courier: String, awb: String, trackingUrl: String },
+    // How the goods leave the warehouse, chosen by the admin at dispatch:
+    // party_transport = the party books its own vehicle; freight_to_pay = we send it and the party pays freight on delivery
+    dispatch: {
+      mode: { type: String, enum: ['party_transport', 'freight_to_pay'] },
+      vehicleNo: String,
+      driverName: String,
+      driverPhone: String,
+      freightAmount: Number,
+      at: Date,
+    },
   },
   { timestamps: true },
 )
@@ -102,6 +112,7 @@ orderSchema.methods.toPublic = function toPublic() {
     invoiceNo: o.invoiceNo,
     expectedBy: o.expectedBy,
     shipment: o.shipment?.courier || o.shipment?.awb ? o.shipment : undefined,
+    dispatch: o.dispatch?.mode ? o.dispatch : undefined,
   }
 }
 

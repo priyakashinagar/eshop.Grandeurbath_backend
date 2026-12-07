@@ -81,7 +81,7 @@ crud(
   'banners',
   Banner,
   z.object({
-    placement: z.enum(['hero', 'side']).default('hero'),
+    placement: z.enum(['hero', 'side']).optional(), // model default "hero"
     tag: z.string().trim().max(40).optional(),
     title: z.string().trim().min(2).max(120),
     text: z.string().trim().max(300).optional(),
@@ -157,7 +157,7 @@ const importItem = z.object({
   type: z.string().trim().min(1).max(80),
   mrp: z.coerce.number().min(0),
   price: z.coerce.number().min(0),
-  stock: z.coerce.number().int().min(0).default(0),
+  stock: z.coerce.number().int().min(0).optional(), // left out: existing products keep their stock, new ones start at 0
   material: z.string().optional(),
   color: z.string().optional(),
   size: z.string().optional(),
@@ -189,7 +189,7 @@ r.post('/admin/products/import', validate(z.object({ products: z.array(z.unknown
     const { showOnWebsite, ...fields } = p
     const out = await Product.updateOne(
       { code: p.code },
-      { $set: fields, $setOnInsert: { slug: slugify(`${p.name}-${p.code}`), showOnWebsite: showOnWebsite ?? false, active: true } },
+      { $set: fields, $setOnInsert: { slug: slugify(`${p.name}-${p.code}`), source: 'manual', showOnWebsite: showOnWebsite ?? false, active: true, ...(fields.stock === undefined && { stock: 0 }) } },
       { upsert: true },
     )
     if (out.upsertedCount) result.created += 1
@@ -214,7 +214,7 @@ r.get('/admin/dashboard', async (_req, res) => {
       { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Kolkata' } }, revenue: { $sum: '$summary.total' }, orders: { $sum: 1 } } },
       { $sort: { _id: 1 } },
     ]),
-    Product.find({ active: true, stock: { $lte: 5 } }).sort({ stock: 1 }).limit(20).select('code name stock showOnWebsite'),
+    Product.find({ active: true, showOnWebsite: true, stock: { $lte: 5 } }).sort({ stock: 1 }).limit(20).select('code name stock showOnWebsite'),
     Enquiry.countDocuments({ status: 'new' }),
     Order.countDocuments({ 'returnRequest.status': 'requested' }),
     User.countDocuments({ role: 'customer' }),

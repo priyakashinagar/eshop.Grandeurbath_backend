@@ -14,6 +14,7 @@ import orderRoutes, { razorpayWebhook } from './routes/orders.js'
 import adminRoutes from './routes/admin.js'
 import adminStoreRoutes from './routes/adminStore.js'
 import logRoutes from './routes/logs.js'
+import { syncProducts } from './productSync.js'
 
 export function createApp() {
   registerSubscribers()
@@ -35,6 +36,12 @@ export function createApp() {
 
   app.use('/uploads', express.static(path.resolve(config.uploadDir), { maxAge: '30d', index: false }))
   app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'grandeur-bath-api' }))
+  // Vercel cron (vercel.json) calls this once a day with Authorization: Bearer <CRON_SECRET>
+  app.get('/api/cron/product-sync', async (req, res) => {
+    if (!config.cronSecret || req.get('authorization') !== `Bearer ${config.cronSecret}`) return res.status(401).json({ ok: false, message: 'Not allowed' })
+    const result = await syncProducts({ by: 'system' })
+    res.status(result.ok ? 200 : 502).json({ ok: result.ok, result })
+  })
   app.use('/api', publicRoutes, authRoutes, orderRoutes, adminRoutes, adminStoreRoutes, logRoutes)
   app.use(notFound)
   app.use(errorHandler)

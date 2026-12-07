@@ -4,6 +4,7 @@ import { config, paymentMode } from './config.js'
 import { connectDb } from './db.js'
 import { flushEvents } from './events.js'
 import { flushLogs } from './logging.js'
+import { syncIfStale } from './productSync.js'
 
 let uri = config.mongoUri
 let mongo = null
@@ -27,6 +28,13 @@ const server = createApp().listen(config.port, () => {
   const mode = paymentMode()
   console.log(mode === 'test' ? 'Payments: Razorpay TEST mode (no real money)' : mode === 'live' ? 'Payments: Razorpay LIVE mode' : 'Payments: mock mode (no Razorpay keys in .env)')
 })
+
+// Keep products in step with the company product API: on start-up when stale, then every hour check again
+if (config.productApi.url && config.env !== 'test') {
+  const run = () => syncIfStale().then((r) => r && console.log(r.ok ? `Products synced: ${r.total} (${r.created} new)` : `Product sync failed: ${r.error}`)).catch((e) => console.error('Product sync error:', e.message))
+  setTimeout(run, 5000)
+  setInterval(run, 60 * 60 * 1000).unref()
+}
 
 // Finish open requests and write the remaining logs and events before exiting
 let stopping = false

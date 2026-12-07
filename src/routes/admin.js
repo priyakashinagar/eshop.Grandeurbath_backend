@@ -6,6 +6,8 @@ import { getWebsiteSettings, restoreStock, websiteProducts, notifyBackInStock } 
 import { emit } from '../events.js'
 import { diff } from '../logging.js'
 import { startRefund } from './orders.js'
+import { dispatchMessage } from '../mail.js'
+import { priceFor, syncProducts, syncStatus } from '../productSync.js'
 
 const r = Router()
 r.use('/admin', requireAdmin)
@@ -55,7 +57,7 @@ const productFields = z.object({
   type: z.string().trim().min(1).max(80),
   mrp: z.number().min(0),
   price: z.number().min(0),
-  stock: z.number().int().min(0).default(0),
+  stock: z.number().int().min(0).optional(), // no default here: edits that leave it out must keep the stock
   material: z.string().trim().max(80).optional(),
   color: z.string().trim().max(80).optional(),
   size: z.string().trim().max(80).optional(),
@@ -72,9 +74,27 @@ const productFields = z.object({
   active: z.boolean().optional(),
   showOnWebsite: z.boolean().optional(),
   websiteOrder: z.number().int().optional(),
+  websiteDiscount: z.number().min(0).max(100).nullable().optional(), // % off MRP; sets the price of ERP products
 })
 
-const adminView = (p) => ({ ...p.toPublic(), _id: p._id, active: p.active, showOnWebsite: p.showOnWebsite, websiteOrder: p.websiteOrder, description: p.description })
+// These come from the ERP for synced products and are overwritten on every sync, so edits to them are ignored
+const ERP_FIELDS = ['code', 'name', 'brand', 'group', 'cat', 'type', 'mrp', 'stock', 'color']
+
+const adminView = (p) => ({
+  ...p.toPublic(),
+  _id: p._id,
+  active: p.active,
+  showOnWebsite: p.showOnWebsite,
+  websiteOrder: p.websiteOrder,
+  description: p.description,
+  source: p.source || 'demo',
+  ownImages: p.images, // photos added in the admin (toPublic falls back to the ERP image)
+  erpImage: p.erpImage,
+  websiteDiscount: p.websiteDiscount ?? null,
+  gst: p.gst,
+  erp: p.erp,
+  syncedAt: p.syncedAt,
+})
 
 r.get('/admin/products', async (req, res) => {
   const { q, visible, group } = req.query
@@ -85,13 +105,14 @@ r.get('/admin/products', async (req, res) => {
   }
   if (visible === 'true' || visible === 'false') filter.showOnWebsite = visible === 'true'
   if (typeof group === 'string' && group) filter.group = group
+  if (typeof req.query.source === 'string' && ['erp', 'manual'].includes(req.query.source)) filter.source = req.query.source
   const list = await Product.find(filter).sort({ websiteOrder: 1, createdAt: -1 })
   res.json({ ok: true, total: list.length, products: list.map(adminView) })
 })
 
 r.post('/admin/products', validate(productFields), async (req, res) => {
   if (req.body.price > req.body.mrp) throw new HttpError(400, 'Selling price cannot be more than MRP')
-  const p = await Product.create({ ...req.body, slug: slugify(`${req.body.name}-${req.body.code}`) })
+  const p = await Product.create({ ...req.body, source: 'manual', slug: slugify(`${req.body.name}-${req.body.code}`) })
   emit('product.created', { entity: { type: 'product', id: p.code }, data: { name: p.name, price: p.price, stock: p.stock, showOnWebsite: p.showOnWebsite } })
   res.status(201).json({ ok: true, product: adminView(p) })
 })
@@ -100,7 +121,15 @@ r.patch('/admin/products/:id', validate(productFields.partial()), async (req, re
   const p = await Product.findById(req.params.id)
   if (!p) throw new HttpError(404, 'Product not found')
   const before = p.toObject()
-  Object.assign(p, req.body)
+  const body = { ...req.body }
+  if (p.source === 'erp') {
+    ERP_FIELDS.forEach((k) => delete body[k])
+    delete body.price // the price of an ERP product follows its website discount
+    if ('websiteDiscount' in body) body.price = priceFor(p.mrp, body.websiteDiscount)
+  } else if (body.websiteDiscount != null && body.price === undefined) {
+    body.price = priceFor(body.mrp ?? p.mrp, body.websiteDiscount)
+  }
+  Object.assign(p, body)
   if (p.price > p.mrp) throw new HttpError(400, 'Selling price cannot be more than MRP')
   await p.save()
   if (before.stock <= 0 && p.stock > 0) await notifyBackInStock([p.slug])
@@ -126,6 +155,31 @@ r.delete('/admin/products/:id', async (req, res) => {
   if (!p) throw new HttpError(404, 'Product not found')
   emit('product.deleted', { entity: { type: 'product', id: p.code }, data: { name: p.name, soft: true } })
   res.json({ ok: true })
+})
+
+// Same website discount (% off MRP) for many products; null removes it (price = MRP)
+r.patch(
+  '/admin/products-discount',
+  validate(z.object({ ids: z.array(z.string().regex(/^[a-f0-9]{24}$/)).min(1).max(5000), discount: z.number().min(0).max(100).nullable() })),
+  async (req, res) => {
+    const list = await Product.find({ _id: { $in: req.body.ids } }).select('code mrp')
+    if (list.length) {
+      await Product.bulkWrite(list.map((p) => ({ updateOne: { filter: { _id: p._id }, update: { $set: { websiteDiscount: req.body.discount, price: priceFor(p.mrp, req.body.discount) } } } })))
+    }
+    emit('product.discount_changed', { entity: { type: 'product', id: list.length === 1 ? list[0].code : 'many' }, data: { discount: req.body.discount, updated: list.length } })
+    res.json({ ok: true, updated: list.length })
+  },
+)
+
+/* ---------- Product sync from the company product API (ERP) ---------- */
+
+r.get('/admin/products/sync', async (_req, res) => res.json({ ok: true, sync: await syncStatus() }))
+
+r.post('/admin/products/sync', async (_req, res) => {
+  const result = await syncProducts({ by: 'admin' })
+  if (result.running) throw new HttpError(409, result.message)
+  if (!result.ok) throw new HttpError(502, `Product sync failed: ${result.error}`)
+  res.json({ ok: true, result, sync: await syncStatus() })
 })
 
 /* ---------- Orders ---------- */
@@ -177,6 +231,37 @@ r.patch(
   },
 )
 
+// POST /admin/orders/:id/dispatch: the admin picks how the goods go out and the party gets the matching message
+// (email now; the response also has the text and a WhatsApp link so the admin can send it there too).
+// party_transport: order is packed, the party sends its own vehicle (status becomes confirmed)
+// freight_to_pay: we dispatched it, the party pays the freight on delivery (status becomes shipped)
+const dispatchFields = z.discriminatedUnion('mode', [
+  z.object({ mode: z.literal('party_transport') }),
+  z.object({
+    mode: z.literal('freight_to_pay'),
+    vehicleNo: z.string().trim().toUpperCase().min(4, 'Enter the vehicle number').max(20),
+    driverName: z.string().trim().min(2, 'Enter the driver name').max(60),
+    driverPhone: z.string().trim().regex(/^[6-9][0-9]{9}$/, 'Enter a valid 10 digit driver mobile number'),
+    freightAmount: z.number().min(0).max(10000000),
+  }),
+])
+
+r.post('/admin/orders/:id/dispatch', validate(dispatchFields), async (req, res) => {
+  const order = await Order.findOne({ orderNo: req.params.id })
+  if (!order) throw new HttpError(404, 'Order not found')
+  if (!['placed', 'confirmed', 'shipped'].includes(order.status)) throw new HttpError(400, `An order that is ${order.status.replace(/_/g, ' ')} cannot be dispatched`)
+  const from = order.status
+  order.dispatch = { ...req.body, at: new Date() }
+  const to = req.body.mode === 'freight_to_pay' ? 'shipped' : from === 'placed' ? 'confirmed' : from
+  const note = req.body.mode === 'freight_to_pay' ? `Dispatched in ${order.dispatch.vehicleNo}, freight payable on delivery` : 'Packed and ready. Party will arrange transport.'
+  order.status = to
+  order.statusHistory.push({ status: to, note })
+  await order.save()
+  emit('order.dispatched', { entity: { type: 'order', id: order.orderNo }, data: { mode: req.body.mode, from, to, vehicleNo: order.dispatch.vehicleNo, freightAmount: order.dispatch.freightAmount }, payload: { order } })
+  const { text } = dispatchMessage(order)
+  res.json({ ok: true, order: order.toPublic(), message: text, whatsappUrl: `https://wa.me/91${order.customer.mobile}?text=${encodeURIComponent(text)}` })
+})
+
 /* ---------- Coupons ---------- */
 
 const couponFields = z.object({
@@ -185,7 +270,7 @@ const couponFields = z.object({
   type: z.enum(['percent', 'flat']),
   value: z.number().min(0),
   max: z.number().min(0).optional(),
-  min: z.number().min(0).default(0),
+  min: z.number().min(0).optional(), // model default 0
   active: z.boolean().optional(),
   expiresAt: z.coerce.date().optional(),
 })

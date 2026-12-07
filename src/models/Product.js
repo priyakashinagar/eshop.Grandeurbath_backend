@@ -33,6 +33,38 @@ const productSchema = new mongoose.Schema(
     active: { type: Boolean, default: true },
     showOnWebsite: { type: Boolean, default: true, index: true },
     websiteOrder: { type: Number, default: 0 }, // lower shows first
+    websiteDiscount: { type: Number, min: 0, max: 100 }, // % off MRP on the website (ERP products); price follows it
+
+    // Where the product comes from: "erp" = synced from the company product API (src/productSync.js),
+    // "manual" = added in the admin panel or by CSV import. Old demo products have no source.
+    source: { type: String, enum: ['erp', 'manual'], index: true },
+    series: String,
+    gst: Number, // GST % from the ERP
+    erpImage: String, // image from the ERP; used when the admin has not added photos
+    // Raw ERP figures for the admin panel (read-only there)
+    erp: {
+      id: String, // ERP _id
+      prodId: String, // e.g. PROD1980
+      category: String,
+      subCategory: String,
+      flag: String,
+      freshStock: Number,
+      onHold: Number,
+      showroomStock: Number,
+      damageStock: Number,
+      sampleStock: Number,
+      orderedQty: Number,
+      inTransitQty: Number,
+      saleDiscountLow: Number,
+      saleDiscountHigh: Number,
+      ecomDiscount: Number,
+      showEcommerce: Boolean,
+      notes: String,
+      mustOrder: String,
+      fragile: Boolean,
+      updatedAt: Date,
+    },
+    syncedAt: Date,
   },
   { timestamps: true },
 )
@@ -65,8 +97,9 @@ productSchema.methods.toPublic = function toPublic() {
     dims: p.dims,
     weight: p.weight,
     warranty: p.warranty,
-    images: p.images,
-    img: p.images[0],
+    images: p.images.length ? p.images : p.erpImage ? [p.erpImage] : [],
+    img: p.images[0] || p.erpImage,
+    series: p.series || undefined,
     video: p.video || undefined,
     art: p.art?.kind ? { kind: p.art.kind, color: p.art.color } : undefined,
     tag: p.tag || undefined,

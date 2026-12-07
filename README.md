@@ -29,6 +29,27 @@ unless `CORS_ORIGINS` lists specific addresses.
 then redeploy. MongoDB Atlas > Network Access must allow `0.0.0.0/0`, since Vercel has no fixed IP.
 Vercel's disk is temporary: uploaded images go to `/tmp` and disappear, so use a Node host or cloud storage for uploads.
 
+## Products from the ERP
+
+Real products come from the company product API (`PRODUCT_API_URL`, default `https://api.gb-itpl.in/api/product/all`,
+about 2,000 products). That API is slow (10-15 s, 2 MB), so the website never calls it: `src/productSync.js` copies it
+into the `products` collection and the website reads from there.
+
+- **When it syncs:** admin panel > Products > Sync now (`POST /api/admin/products/sync`); on a normal Node server on
+  start-up and then every `PRODUCT_SYNC_HOURS` (default 6); on Vercel once a day through the cron in `vercel.json`
+  (set `CRON_SECRET` in Vercel). Only one sync runs at a time.
+- **Owned by the ERP (overwritten every sync):** name (ALL CAPS names are title-cased), brand, type, colour
+  (`CP- Polished Chrome` becomes `Polished Chrome`), MRP, stock (`Product_Fresh_Stock - Product_On_Hold_Qty`), category
+  and sub-category (created when missing), series, GST, image and the raw stock figures shown in the admin.
+- **Owned by the admin (kept):** website discount and price, show on website, order, description, highlights, photos,
+  video, badge. When the ERP changes `Product_show_ecommerce` or `Product_ecom_discount`, that new value is applied.
+- New ERP products are shown on the website unless the ERP says `Product_show_ecommerce: false`. Products that leave
+  the ERP are hidden, never deleted. Price = MRP minus the website discount (no discount = MRP).
+- The first sync hides the demo products, categories and brands from the seed. Demo products whose SKU is a real ERP
+  product lose their demo photos, rating and reviews.
+- Website orders reduce stock right away, but the next sync sets stock back to the ERP figure, so enter website
+  orders in the ERP too.
+
 ## Deploy (Render, Railway or any Node host)
 
 - Build command: `npm install`
@@ -50,6 +71,7 @@ Environment variables to set on the host (never commit them):
 | `RAZORPAY_WEBHOOK_SECRET` | after adding the webhook `<PUBLIC_API_URL>/api/payments/razorpay/webhook` in Razorpay |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, `ADMIN_NOTIFY_EMAIL` | for real emails |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | first admin, created by `npm run seed` |
+| `PRODUCT_API_URL`, `PRODUCT_SYNC_HOURS`, `CRON_SECRET` | product sync from the ERP (see Products from the ERP) |
 
 In production the server refuses to start without `MONGODB_URI` and a real `JWT_SECRET`, and online payment
 needs Razorpay keys (there is no mock mode). Uploaded images are saved in `UPLOAD_DIR` (default `uploads/`);
@@ -135,6 +157,7 @@ Send `Authorization: Bearer <token>` for logged-in routes. Guests prove an order
 | POST | /api/admin/uploads | Multipart `files` (JPG, PNG, WEBP, MP4, 5 MB each); returns URLs |
 | GET, POST, PATCH, DELETE | /api/admin/categories, /api/admin/brands, /api/admin/banners | Store content |
 | GET | /api/admin/orders | Orders (`?status=`) |
+| POST | /api/admin/orders/:id/dispatch | `{ mode: 'party_transport' }` (packed, party arranges pickup; status confirmed) or `{ mode: 'freight_to_pay', vehicleNo, driverName, driverPhone, freightAmount }` (status shipped). Emails the party the matching message and returns `message` and `whatsappUrl` |
 | PATCH | /api/admin/orders/:id/status | confirmed, shipped, out_for_delivery, delivered, cancelled (emails the customer). Optional `courier`, `awb`, `trackingUrl`, `expectedBy`: shown to the customer and in the email |
 | POST | /api/admin/orders/:id/refund | Refund through Razorpay, or record a manual / COD refund |
 | GET | /api/admin/returns | Return requests |
