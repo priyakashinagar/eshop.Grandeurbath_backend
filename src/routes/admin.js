@@ -6,6 +6,7 @@ import { getWebsiteSettings, restoreStock, websiteProducts, notifyBackInStock } 
 import { emit } from '../events.js'
 import { diff } from '../logging.js'
 import { startRefund } from './orders.js'
+import { config } from '../config.js'
 import { dispatchMessage } from '../mail.js'
 import { priceFor, syncProducts, syncStatus } from '../productSync.js'
 
@@ -19,7 +20,7 @@ const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|
 r.get('/admin/settings', async (_req, res) => {
   const settings = await getWebsiteSettings()
   const [visible, onWebsite] = await Promise.all([Product.countDocuments({ active: true, showOnWebsite: true }), websiteProducts()])
-  res.json({ ok: true, settings, counts: { allowed: visible, shownOnWebsite: onWebsite.length } })
+  res.json({ ok: true, settings, counts: { allowed: visible, shownOnWebsite: onWebsite.length }, websiteUrl: config.websiteUrl })
 })
 
 // Any field can be sent on its own, e.g. { maxWebsiteProducts: 50 } or { freeAbove: 1499, codLimit: 30000 }

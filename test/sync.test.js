@@ -213,3 +213,11 @@ describe('ERP product sync', () => {
     await request(app).get('/api/cron/product-sync').set('Authorization', 'Bearer wrong').expect(401)
   })
 })
+
+describe('admin settings', () => {
+  test('include the website address for the admin panel link', async () => {
+    const res = await request(app).get('/api/admin/settings').set(admin).expect(200)
+    assert.match(res.body.websiteUrl, /^https?:\/\//)
+    assert.ok(res.body.counts.shownOnWebsite >= 0)
+  })
+})
