@@ -20,7 +20,7 @@ export const config = {
     host: env.SMTP_HOST || '',
     port: Number(env.SMTP_PORT) || 587,
     user: env.SMTP_USER || '',
-    pass: env.SMTP_PASS || '',
+    pass: (env.SMTP_PASS || '').replace(/\s+/g, ''), // Gmail shows app passwords in groups of four; spaces are dropped
     from: env.MAIL_FROM || 'Grandeur Bath <no-reply@grandeurbath.com>',
     adminTo: env.ADMIN_NOTIFY_EMAIL || '',
   },
