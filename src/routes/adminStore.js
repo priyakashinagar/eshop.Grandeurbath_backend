@@ -143,7 +143,9 @@ const upload = multer({
 r.post('/admin/uploads', (req, res, next) => upload.array('files', 10)(req, res, (err) => (err ? next(err.status ? err : new HttpError(400, err.message)) : next())), (req, res) => {
   if (!req.files?.length) throw new HttpError(400, 'Choose at least one file')
   emit('upload.created', { entity: { type: 'upload', id: req.files[0].filename }, data: { files: req.files.map((f) => ({ name: f.filename, original: f.originalname, size: f.size, type: f.mimetype })) } })
-  res.status(201).json({ ok: true, urls: req.files.map((f) => `${config.publicApiUrl}/uploads/${f.filename}`) })
+  // PUBLIC_API_URL when set; otherwise this server's own address (never http://localhost on a live server)
+  const base = process.env.PUBLIC_API_URL ? config.publicApiUrl : `${req.protocol}://${req.get('host')}`
+  res.status(201).json({ ok: true, urls: req.files.map((f) => `${base}/uploads/${f.filename}`) })
 })
 
 /* ---------- Product import (sync from the existing product API or a spreadsheet) ---------- */

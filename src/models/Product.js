@@ -108,4 +108,7 @@ productSchema.methods.toPublic = function toPublic() {
   }
 }
 
+// Admin and website lists sort by this
+productSchema.index({ websiteOrder: 1, createdAt: -1 })
+
 export const Product = mongoose.model('Product', productSchema)

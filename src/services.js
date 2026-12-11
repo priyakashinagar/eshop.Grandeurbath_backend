@@ -19,21 +19,28 @@ export async function getWebsiteSettings() {
     returnDays: s?.returnDays ?? d.returnDays,
     unserviceablePincodes: s?.unserviceablePincodes ?? [],
     announcement: s?.announcement || '',
+    hideOutOfStock: Boolean(s?.hideOutOfStock),
   }
 }
 
+// What a product needs to be on the website: allowed by the admin and, when the admin hides sold-out items, in stock
+const websiteFilter = ({ hideOutOfStock }) => ({ active: true, showOnWebsite: true, ...(hideOutOfStock && { stock: { $gt: 0 } }) })
+
 // Products the admin has allowed on the website, in admin order, capped at the admin's limit
+export { websiteFilter }
+
 export async function websiteProducts() {
-  const { maxWebsiteProducts } = await getWebsiteSettings()
-  const q = Product.find({ active: true, showOnWebsite: true }).sort({ websiteOrder: 1, createdAt: -1, _id: 1 })
+  const settings = await getWebsiteSettings()
+  const { maxWebsiteProducts } = settings
+  const q = Product.find(websiteFilter(settings)).sort({ websiteOrder: 1, createdAt: -1, _id: 1 })
   if (maxWebsiteProducts > 0) q.limit(maxWebsiteProducts)
   return q
 }
 
 // A single product is only public if it is inside the list above
 export async function findWebsiteProduct(idOrCode) {
-  const { maxWebsiteProducts } = await getWebsiteSettings()
-  if (!maxWebsiteProducts) return Product.findOne({ $or: [{ slug: idOrCode }, { code: idOrCode }], active: true, showOnWebsite: true })
+  const settings = await getWebsiteSettings()
+  if (!settings.maxWebsiteProducts) return Product.findOne({ $or: [{ slug: idOrCode }, { code: idOrCode }], ...websiteFilter(settings) })
   const list = await websiteProducts()
   return list.find((p) => p.slug === idOrCode || p.code === idOrCode) || null
 }

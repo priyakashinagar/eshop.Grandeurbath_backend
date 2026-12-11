@@ -221,3 +221,54 @@ describe('admin settings', () => {
     assert.ok(res.body.counts.shownOnWebsite >= 0)
   })
 })
+
+describe('admin product lists stay light', () => {
+  test('list has table fields only; one product has everything; names list for reviews', async () => {
+    const list = (await request(app).get('/api/admin/products').set(admin).expect(200)).body.products
+    const row = list.find((p) => p.code === '12927IN-AF')
+    assert.equal(row.source, 'erp')
+    assert.equal(row.erp, undefined, 'no ERP breakdown in the list')
+    assert.equal(typeof row.price, 'number')
+
+    const full = (await request(app).get(`/api/admin/products/${row._id}`).set(admin).expect(200)).body.product
+    assert.equal(full.erp.notes, 'Popular')
+    assert.equal(full.code, '12927IN-AF')
+    await request(app).get('/api/admin/products/0123456789abcdef01234567').set(admin).expect(404)
+    await request(app).get('/api/admin/products/sync').set(admin).expect(200)
+
+    const names = (await request(app).get('/api/admin/products').query({ fields: 'names' }).set(admin).expect(200)).body.products
+    assert.deepEqual(Object.keys(names[0]).sort(), ['code', 'id', 'name'])
+  })
+})
+
+describe('local-only images', () => {
+  test('ERP images on localhost are ignored and old category images are replaced', async () => {
+    assert.equal(sync.publicImage('http://localhost:5173/src/assets/img/logo.png'), undefined)
+    assert.equal(sync.publicImage('http://192.168.1.4/a.jpg'), undefined)
+    assert.equal(sync.publicImage('https://kohler.scene7.com/is/image/x'), 'https://kohler.scene7.com/is/image/x')
+
+    await Category.updateOne({ key: 'spares' }, { $set: { image: 'http://localhost:5173/src/assets/img/logo.png' } })
+    const next = rows()
+    next.push(erpRow({ _id: 'b10', Product_code: 'PRO0002', Product_Category: 'Spares', Product_Sub_Category: 'Spares', Prod_image: 'http://localhost:5173/src/assets/img/logo.png' }))
+    await sync.syncProducts({ rows: next })
+    assert.equal((await Product.findOne({ code: 'PRO0002' })).erpImage, undefined)
+    const spares = await Category.findOne({ key: 'spares' })
+    assert.ok(!/localhost/.test(spares.image || ''), 'category image no longer points to localhost')
+  })
+})
+
+describe('orders of ERP products', () => {
+  test('keep the ERP photo on the order item', async () => {
+    const p = await Product.findOne({ code: '12927IN-AF' })
+    await Product.updateOne({ _id: p._id }, { $set: { erpImage: 'https://example.com/faucet.jpg', images: [], stock: 5, showOnWebsite: true } })
+    const signup = await request(app).post('/api/auth/signup').send({ name: 'Photo Buyer', mobile: '9811177700', email: 'photo@test.local', password: 'photo123' }).expect(201)
+    const order = (
+      await request(app)
+        .post('/api/orders')
+        .set({ Authorization: `Bearer ${signup.body.token}` })
+        .send({ items: [{ id: p.slug, qty: 1 }], customer: { name: 'Photo Buyer', mobile: '9811177700', email: 'photo@test.local' }, address: { line1: '7 Test Lane, Sector 2', city: 'Ghaziabad', state: 'Uttar Pradesh', pincode: '201005' }, payment: 'cod' })
+        .expect(201)
+    ).body.order
+    assert.deepEqual(order.items[0].images, ['https://example.com/faucet.jpg'])
+  })
+})

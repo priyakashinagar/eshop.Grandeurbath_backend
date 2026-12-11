@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { Coupon, Enquiry, Order, ORDER_STATUSES, Product, Question, Review, Setting, Subscriber } from '../models/index.js'
 import { HttpError, requireAdmin, validate } from '../middleware.js'
-import { getWebsiteSettings, restoreStock, websiteProducts, notifyBackInStock } from '../services.js'
+import { getWebsiteSettings, restoreStock, notifyBackInStock, websiteFilter } from '../services.js'
 import { emit } from '../events.js'
 import { diff } from '../logging.js'
 import { startRefund } from './orders.js'
@@ -19,8 +19,13 @@ const slugify = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|
 
 r.get('/admin/settings', async (_req, res) => {
   const settings = await getWebsiteSettings()
-  const [visible, onWebsite] = await Promise.all([Product.countDocuments({ active: true, showOnWebsite: true }), websiteProducts()])
-  res.json({ ok: true, settings, counts: { allowed: visible, shownOnWebsite: onWebsite.length }, websiteUrl: config.websiteUrl })
+  // Counting is enough here; the website shows the allowed products up to the admin's limit
+  const [visible, outOfStock] = await Promise.all([
+    Product.countDocuments(websiteFilter(settings)),
+    Product.countDocuments({ active: true, showOnWebsite: true, stock: { $lte: 0 } }),
+  ])
+  const shown = settings.maxWebsiteProducts > 0 ? Math.min(visible, settings.maxWebsiteProducts) : visible
+  res.json({ ok: true, settings, counts: { allowed: visible, shownOnWebsite: shown, outOfStock }, websiteUrl: config.websiteUrl })
 })
 
 // Any field can be sent on its own, e.g. { maxWebsiteProducts: 50 } or { freeAbove: 1499, codLimit: 30000 }
@@ -36,6 +41,7 @@ r.put(
       returnDays: z.number().int().min(0).max(60).optional(),
       unserviceablePincodes: z.array(z.string().trim().regex(/^[0-9]{2,6}$/, 'Use a pincode or its first 2 to 5 digits')).max(5000).optional(),
       announcement: z.string().trim().max(200).optional(),
+      hideOutOfStock: z.boolean().optional(),
     }),
   ),
   async (req, res) => {
@@ -97,6 +103,31 @@ const adminView = (p) => ({
   syncedAt: p.syncedAt,
 })
 
+const LIST_FIELDS = 'slug code name brand group cat type mrp price stock sold rating reviewsCount images erpImage source showOnWebsite websiteOrder websiteDiscount active'
+const listView = (p) => ({
+  _id: p._id,
+  id: p.slug,
+  code: p.code,
+  name: p.name,
+  brand: p.brand,
+  group: p.group,
+  cat: p.cat,
+  type: p.type,
+  mrp: p.mrp,
+  price: p.price,
+  off: p.mrp > 0 ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0,
+  stock: p.stock,
+  sold: p.sold,
+  rating: p.rating,
+  reviews: p.reviewsCount,
+  img: p.images?.[0] || p.erpImage,
+  source: p.source || 'demo',
+  showOnWebsite: p.showOnWebsite,
+  websiteOrder: p.websiteOrder,
+  websiteDiscount: p.websiteDiscount ?? null,
+  active: p.active,
+})
+
 r.get('/admin/products', async (req, res) => {
   const { q, visible, group } = req.query
   const filter = {}
@@ -107,8 +138,22 @@ r.get('/admin/products', async (req, res) => {
   if (visible === 'true' || visible === 'false') filter.showOnWebsite = visible === 'true'
   if (typeof group === 'string' && group) filter.group = group
   if (typeof req.query.source === 'string' && ['erp', 'manual'].includes(req.query.source)) filter.source = req.query.source
-  const list = await Product.find(filter).sort({ websiteOrder: 1, createdAt: -1 })
-  res.json({ ok: true, total: list.length, products: list.map(adminView) })
+  // ?fields=names: only slug, SKU and name (for showing which product a review or question is about)
+  if (req.query.fields === 'names') {
+    const list = await Product.find(filter).select('slug code name').lean()
+    return res.json({ ok: true, total: list.length, products: list.map((p) => ({ id: p.slug, code: p.code, name: p.name })) })
+  }
+  // The list carries only what the table needs (about 2,000 ERP products); GET /admin/products/:id has everything
+  const list = await Product.find(filter).sort({ websiteOrder: 1, createdAt: -1 }).select(LIST_FIELDS).lean()
+  res.json({ ok: true, total: list.length, products: list.map(listView) })
+})
+
+// Only real ids land here, so /admin/products/sync (below) still reaches its own route
+r.get('/admin/products/:id', async (req, res, next) => {
+  if (!/^[a-f0-9]{24}$/.test(req.params.id)) return next()
+  const p = await Product.findById(req.params.id)
+  if (!p) throw new HttpError(404, 'Product not found')
+  res.json({ ok: true, product: adminView(p) })
 })
 
 r.post('/admin/products', validate(productFields), async (req, res) => {

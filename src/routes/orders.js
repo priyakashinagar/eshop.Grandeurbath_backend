@@ -114,7 +114,7 @@ r.post('/orders', orderLimiter, optionalAuth, loginToOrder, validate(orderSchema
     throw new HttpError(400, `Cash on delivery is available for orders up to ₹${settings.codLimit.toLocaleString('en-IN')}`)
   }
 
-  const orderItems = rows.map(({ product: p, qty }) => ({ id: p.slug, code: p.code, name: p.name, brand: p.brand, price: p.price, mrp: p.mrp, qty, images: p.images, art: p.art }))
+  const orderItems = rows.map(({ product: p, qty }) => ({ id: p.slug, code: p.code, name: p.name, brand: p.brand, price: p.price, mrp: p.mrp, qty, images: p.images.length ? p.images : p.erpImage ? [p.erpImage] : [], art: p.art })) // ERP products: their ERP photo
   const order = new Order({
     orderNo: newOrderNo(),
     user: req.user?._id,

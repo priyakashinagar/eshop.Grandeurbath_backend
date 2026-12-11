@@ -37,6 +37,7 @@ export const Setting = model(
       returnDays: { type: Number, min: 0, max: 60 },
       unserviceablePincodes: { type: [String], default: [] }, // full pincodes or 2-3 digit prefixes
       announcement: String, // text for the website's top bar
+      hideOutOfStock: { type: Boolean, default: false }, // website shows only products with stock
       productSync: Schema.Types.Mixed, // last ERP product sync: { at, ok, total, created, updated, error, ... }
       productSyncLock: Date, // set while a sync runs, so two syncs never overlap
       demoHidden: Boolean, // demo products and categories were hidden after the first real sync

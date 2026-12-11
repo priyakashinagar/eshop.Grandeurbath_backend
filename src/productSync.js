@@ -42,6 +42,11 @@ export function cleanName(v) {
     .join(' ')
 }
 
+// Images on this computer or a local network (e.g. http://localhost:5173/...) only work on the PC that saved them,
+// and browsers ask shoppers for a permission when a site loads them, so they are ignored
+const LOCAL_HOST = /^(https?:)?\/\/(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|\[::1\])(?=[:/]|$)/i
+export const publicImage = (url) => (url && !LOCAL_HOST.test(url) ? url : undefined)
+
 export const priceFor = (mrp, discount) => Math.round(mrp * (1 - Math.min(Math.max(discount || 0, 0), 100) / 100))
 
 // One ERP row -> the fields the ERP owns
@@ -62,7 +67,7 @@ export function mapErpProduct(e) {
     cat: slugify(`${category}-${sub}`),
     series: text(e.Product_Series) && text(e.Product_Series) !== 'Generic' ? text(e.Product_Series) : undefined,
     gst: num(e.Product_gst) || undefined,
-    erpImage: text(e.Prod_image) || undefined,
+    erpImage: publicImage(text(e.Prod_image)),
     erp: {
       id: text(e._id),
       prodId: text(e.Prod_ID),
@@ -197,8 +202,11 @@ export async function syncProducts({ by = 'system', rows } = {}) {
     const catOps = []
     ;[...groups].sort((a, b) => b[1].count - a[1].count).forEach(([key, g], gi) => {
       catOps.push({ updateOne: { filter: { key }, update: { $setOnInsert: { key, label: g.label, parent: null, image: g.image, order: gi, active: true } }, upsert: true } })
+      // A category that got a local-only image from an earlier sync gets a usable one
+      catOps.push({ updateOne: { filter: { key, image: LOCAL_HOST }, update: g.image ? { $set: { image: g.image } } : { $unset: { image: 1 } } } })
       ;[...g.subs].sort((a, b) => b[1].count - a[1].count).forEach(([skey, s], si) => {
         catOps.push({ updateOne: { filter: { key: skey }, update: { $setOnInsert: { key: skey, label: s.label, parent: key, image: s.image, order: si, active: true } }, upsert: true } })
+        catOps.push({ updateOne: { filter: { key: skey, image: LOCAL_HOST }, update: s.image ? { $set: { image: s.image } } : { $unset: { image: 1 } } } })
       })
     })
     if (catOps.length) await Category.bulkWrite(catOps, { ordered: false })

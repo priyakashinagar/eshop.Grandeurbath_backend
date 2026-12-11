@@ -365,3 +365,27 @@ describe('admin edits keep fields they do not send', () => {
     await request(app).delete(`/api/admin/banners/${b._id}`).set(admin).expect(200)
   })
 })
+
+describe('hide out-of-stock products', () => {
+  test('the admin setting removes sold-out products from the website until stock is back', async () => {
+    const { Product } = await import('../src/models/index.js')
+    const p = await Product.findOne({ active: true, showOnWebsite: true, stock: { $gt: 0 } })
+    const stock = p.stock
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ stock: 0 }).expect(200)
+
+    const shown = async () => (await request(app).get('/api/products').expect(200)).body.products.some((x) => x.code === p.code)
+    assert.equal(await shown(), true, 'sold-out products are shown by default')
+
+    const saved = (await request(app).put('/api/admin/settings').set(admin).send({ hideOutOfStock: true }).expect(200)).body.settings
+    assert.equal(saved.hideOutOfStock, true)
+    assert.equal(await shown(), false)
+    await request(app).get(`/api/products/${p.slug}`).expect(404)
+    const counts = (await request(app).get('/api/admin/settings').set(admin).expect(200)).body.counts
+    assert.ok(counts.outOfStock >= 1)
+
+    await request(app).patch(`/api/admin/products/${p._id}`).set(admin).send({ stock }).expect(200)
+    assert.equal(await shown(), true, 'back on the website as soon as it has stock')
+
+    await request(app).put('/api/admin/settings').set(admin).send({ hideOutOfStock: false }).expect(200)
+  })
+})
