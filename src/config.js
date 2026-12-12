@@ -25,7 +25,8 @@ export const config = {
     adminTo: env.ADMIN_NOTIFY_EMAIL || '',
   },
   // Used in emails and invoices to link back to the website and to uploaded images
-  websiteUrl: (env.WEBSITE_URL || 'http://localhost:5173').replace(/\/$/, ''),
+  // The live store, so links in emails and the admin "View website" never point at a developer's computer
+  websiteUrl: (env.WEBSITE_URL || 'https://eshop-grandeurbath-u477.vercel.app').replace(/\/$/, ''),
   publicApiUrl: (env.PUBLIC_API_URL || `http://localhost:${Number(env.PORT) || 5000}`).replace(/\/$/, ''),
   // Vercel's disk is read-only except /tmp (files there are temporary)
   // Company product API (ERP). Products are copied into the database by src/productSync.js.

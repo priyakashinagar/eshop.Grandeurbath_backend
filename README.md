@@ -64,7 +64,7 @@ Environment variables to set on the host (never commit them):
 | `NODE_ENV` | `production` |
 | `MONGODB_URI` | your MongoDB Atlas connection string (Atlas > Network Access must allow the host, e.g. `0.0.0.0/0`) |
 | `JWT_SECRET` | a long random string (different from development) |
-| `CORS_ORIGINS` | `*` (default, any website) or a comma separated list, e.g. `https://eshop-grandeurbath.vercel.app,https://www.grandeurbath.com` |
+| `CORS_ORIGINS` | `*` (default, any website) or a comma separated list, e.g. `https://eshop-grandeurbath-u477.vercel.app,https://www.grandeurbath.com` |
 | `WEBSITE_URL` | the website address, used in emails (password reset links) |
 | `PUBLIC_API_URL` | this API's own address, used for uploaded image links |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | test keys first, live keys when going live |
