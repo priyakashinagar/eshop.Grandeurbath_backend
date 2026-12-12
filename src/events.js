@@ -79,6 +79,6 @@ export const EVENTS = {
   ],
   catalog: ['product.created', 'product.updated', 'product.deleted', 'product.visibility_changed', 'product.imported', 'product.synced', 'product.sync_failed', 'product.discount_changed', 'product.stock_alert_added', 'product.back_in_stock', 'content.created', 'content.updated', 'content.deleted', 'upload.created'],
   store: ['settings.updated', 'coupon.created', 'coupon.updated', 'coupon.deleted', 'coupon.applied'],
-  customers: ['user.updated_by_admin', 'review.created', 'review.moderated', 'review.deleted', 'question.created', 'question.answered', 'question.deleted', 'enquiry.created', 'enquiry.updated', 'newsletter.subscribed'],
+  customers: ['user.updated_by_admin', 'review.created', 'review.helpful', 'review.moderated', 'review.deleted', 'question.created', 'question.answered', 'question.deleted', 'enquiry.created', 'enquiry.updated', 'newsletter.subscribed'],
   system: ['system.error'],
 }

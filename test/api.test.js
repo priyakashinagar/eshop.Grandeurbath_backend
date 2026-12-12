@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import request from 'supertest'
+import { signUp } from './helpers.js'
 
 process.env.NODE_ENV = 'test'
 const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
@@ -10,7 +11,7 @@ const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
 // Orders need a logged-in customer
 let buyer
 const makeBuyer = async (app, request) => {
-  const res = await request(app).post('/api/auth/signup').send({ name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
+  const res = await signUp(app, request, { name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
   return { Authorization: `Bearer ${res.body.token}` }
 }
 
@@ -35,7 +36,15 @@ after(async () => {
   await mongo.stop()
 })
 
-const login = async (id, password) => (await request(app).post('/api/auth/login').send({ id, password })).body.token
+
+// Customers log in with the password and then the emailed code (tests read it from the X-Test-Otp header)
+async function loginToken(id, password) {
+  const first = await request(app).post('/api/auth/login').send({ id, password })
+  if (!first.body.otpRequired) return first.body.token
+  const second = await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code: first.headers['x-test-otp'] })
+  return second.body.token
+}
+const login = loginToken
 const customer = { name: 'Test Buyer', mobile: '9876543210', email: 'buyer@test.local' }
 const address = { line1: '12 Test Street, Sector 5', city: 'Ghaziabad', state: 'Uttar Pradesh', pincode: '201005' }
 
@@ -49,7 +58,7 @@ describe('products and admin visibility', () => {
 
   test('admin routes need an admin token', async () => {
     await request(app).get('/api/admin/products').expect(401)
-    await request(app).post('/api/auth/signup').send({ name: 'Normal User', mobile: '9811111111', email: 'normal@test.local', password: 'secret12' }).expect(201)
+    await signUp(app, request, { name: 'Normal User', mobile: '9811111111', email: 'normal@test.local', password: 'secret12' })
     const userToken = await login('normal@test.local', 'secret12')
     await request(app).get('/api/admin/products').set('Authorization', `Bearer ${userToken}`).expect(403)
   })
@@ -82,7 +91,7 @@ describe('products and admin visibility', () => {
 
 describe('auth', () => {
   test('signup, duplicate signup and wrong password', async () => {
-    const res = await request(app).post('/api/auth/signup').send({ name: 'Priya', mobile: '9822222222', email: 'priya@test.local', password: 'secret12' }).expect(201)
+    const res = await signUp(app, request, { name: 'Priya', mobile: '9822222222', email: 'priya@test.local', password: 'secret12' })
     assert.ok(res.body.token)
     assert.equal(res.body.user.role, 'customer')
     await request(app).post('/api/auth/signup').send({ name: 'Priya', mobile: '9822222222', email: 'x@test.local', password: 'secret12' }).expect(409)

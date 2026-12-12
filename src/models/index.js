@@ -164,6 +164,22 @@ export const StockAlert = model(
   ),
 )
 
+// A sign-up form waiting for the code sent to its email; the account is created only after the code.
+// Removed automatically after an hour.
+export const PendingSignup = model(
+  'PendingSignup',
+  new Schema({
+    name: { type: String, required: true },
+    mobile: { type: String, required: true, index: true },
+    email: { type: String, required: true, lowercase: true, index: true },
+    passwordHash: { type: String, required: true },
+    otpHash: String,
+    otpExpires: Date,
+    otpTries: Number,
+    createdAt: { type: Date, default: Date.now, expires: 3600 },
+  }),
+)
+
 export const Subscriber = model(
   'Subscriber',
   new Schema({ email: { type: String, required: true, unique: true, lowercase: true, trim: true } }, { timestamps: true }),

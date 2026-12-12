@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import request from 'supertest'
+import { signUp } from './helpers.js'
 
 process.env.NODE_ENV = 'test'
 process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test'
@@ -16,7 +17,7 @@ const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
 // Orders need a logged-in customer
 let buyer
 const makeBuyer = async (app, request) => {
-  const res = await request(app).post('/api/auth/signup').send({ name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
+  const res = await signUp(app, request, { name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
   return { Authorization: `Bearer ${res.body.token}` }
 }
 
@@ -97,6 +98,10 @@ describe('reviews', () => {
     const vote = await request(app).post(`/api/reviews/${guest.body.review.id}/helpful`).expect(200)
     assert.equal(vote.body.helpful, 1)
     await request(app).post('/api/reviews/not-an-id/helpful').expect(404)
+    const { flushEvents } = await import('../src/events.js')
+    await flushEvents()
+    const logged = (await request(app).get('/api/admin/logs/events').query({ name: 'review.helpful', entityId: guest.body.review.id }).set(admin).expect(200)).body.items
+    assert.equal(logged.length, 1, 'the helpful vote is in the activity log')
     const listed = (await request(app).get(`/api/products/${p.id}/reviews`)).body.reviews.find((r) => r.id === guest.body.review.id)
     assert.equal(listed.helpful, 1)
 
@@ -108,22 +113,77 @@ describe('reviews', () => {
   })
 })
 
-describe('login with OTP', () => {
-  test('code by email logs in; wrong or reused codes fail', async () => {
-    const unknown = await request(app).post('/api/auth/otp/request').send({ id: '9000000009' }).expect(200)
-    assert.equal(unknown.headers['x-test-otp'], undefined, 'no code for unknown accounts')
-
-    const sent = await request(app).post('/api/auth/otp/request').send({ id: '9700000001' }).expect(200)
-    const code = sent.headers['x-test-otp']
+describe('sign-up: form and emailed code', () => {
+  test('no account until the code; wrong code, duplicates and resend', async () => {
+    const { User } = await import('../src/models/index.js')
+    const form = { name: 'Signup Tester', mobile: '9700000088', email: 'signup.tester@test.local', password: 'signup123' }
+    const first = await request(app).post('/api/auth/signup').send(form).expect(200)
+    assert.equal(first.body.otpRequired, true)
+    assert.equal(first.body.token, undefined)
+    assert.equal(await User.exists({ mobile: form.mobile }), null, 'no account before the code')
+    const code = first.headers['x-test-otp']
     assert.match(code, /^[0-9]{6}$/)
-    await request(app).post('/api/auth/otp/request').send({ id: '9700000001' }).expect(429)
+
+    await request(app).post('/api/auth/signup/resend').send({ challenge: first.body.challenge }).expect(429)
+    const wrong = code === '111111' ? '222222' : '111111'
+    await request(app).post('/api/auth/signup/verify').send({ challenge: first.body.challenge, code: wrong }).expect(400)
+    const done = await request(app).post('/api/auth/signup/verify').send({ challenge: first.body.challenge, code }).expect(201)
+    assert.ok(done.body.token)
+    assert.equal(done.body.user.email, form.email)
+    await request(app).post('/api/auth/signup/verify').send({ challenge: first.body.challenge, code }).expect(400) // used up
+
+    // The same mobile or email cannot sign up again
+    await request(app).post('/api/auth/signup').send({ ...form, email: 'other@test.local' }).expect(409)
+  })
+})
+
+describe('login: password and emailed code', () => {
+  test('customers need both; wrong, reused or missing steps fail', async () => {
+    // Wrong password: no code is sent
+    const bad = await request(app).post('/api/auth/login').send({ id: '9700000001', password: 'wrong-pass' }).expect(401)
+    assert.equal(bad.headers['x-test-otp'], undefined)
+
+    // Right password: no token yet, a code goes to the email
+    const first = await request(app).post('/api/auth/login').send({ id: '9700000001', password: 'buyerpass1' }).expect(200)
+    assert.equal(first.body.otpRequired, true)
+    assert.equal(first.body.token, undefined, 'no token before the code')
+    assert.equal(first.body.email, 'b********@test.local') // at most 8 stars
+    const code = first.headers['x-test-otp']
+    assert.match(code, /^[0-9]{6}$/)
+
+    // The OTP-only login is gone
+    await request(app).post('/api/auth/otp/request').send({ id: '9700000001' }).expect(404)
+
+    // Resend within a minute is refused; logging in again keeps the same code
+    await request(app).post('/api/auth/login/resend').send({ challenge: first.body.challenge }).expect(429)
+    const again = await request(app).post('/api/auth/login').send({ id: 'buyer.account@test.local', password: 'buyerpass1' }).expect(200)
+    assert.equal(again.headers['x-test-otp'], undefined, 'a fresh code is not replaced')
 
     const wrong = code === '111111' ? '222222' : '111111'
-    await request(app).post('/api/auth/otp/verify').send({ id: '9700000001', code: wrong }).expect(400)
-    const ok = await request(app).post('/api/auth/otp/verify').send({ id: 'buyer.account@test.local', code }).expect(200)
+    await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code: wrong }).expect(400)
+    await request(app).post('/api/auth/login/verify').send({ challenge: 'not-a-real-challenge-string', code }).expect(400)
+    const ok = await request(app).post('/api/auth/login/verify').send({ challenge: again.body.challenge, code }).expect(200)
     assert.ok(ok.body.token)
     assert.equal(ok.body.user.mobile, '9700000001')
-    await request(app).post('/api/auth/otp/verify').send({ id: '9700000001', code }).expect(400)
+    await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code }).expect(400) // used up
+
+    // Admins sign in with the password only (the admin panel has no code step)
+    const adminLogin = await request(app).post('/api/auth/login').send({ id: ADMIN.email, password: ADMIN.password }).expect(200)
+    assert.ok(adminLogin.body.token)
+    assert.equal(adminLogin.body.otpRequired, undefined)
+  })
+
+  test('five wrong codes end the code', async () => {
+    await signUp(app, request, { name: 'Code Tester', mobile: '9700000077', email: 'codes@test.local', password: 'codes123' })
+    const first = await request(app).post('/api/auth/login').send({ id: 'codes@test.local', password: 'codes123' }).expect(200)
+    const code = first.headers['x-test-otp']
+    const wrong = code === '111111' ? '222222' : '111111'
+    // 400 for a wrong code, or 429 once the shared attempt limit (10 per 15 minutes) is used up
+    const refused = (r) => assert.ok([400, 429].includes(r.status), `got ${r.status}`)
+    for (let i = 0; i < 5; i++) refused(await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code: wrong }))
+    const after = await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code })
+    refused(after)
+    assert.equal(after.body.token, undefined, 'the right code no longer works')
   })
 })
 
@@ -175,14 +235,15 @@ describe('store settings change checkout', () => {
 describe('accounts', () => {
   let auth
   before(async () => {
-    const res = await request(app).post('/api/auth/signup').send({ name: 'Meera', mobile: '9822200000', email: 'meera@test.local', password: 'oldpass1' }).expect(201)
+    const res = await signUp(app, request, { name: 'Meera', mobile: '9822200000', email: 'meera@test.local', password: 'oldpass1' })
     auth = { Authorization: `Bearer ${res.body.token}` }
   })
 
   test('change password', async () => {
     await request(app).post('/api/me/password').set(auth).send({ currentPassword: 'wrong', newPassword: 'newpass1' }).expect(400)
     await request(app).post('/api/me/password').set(auth).send({ currentPassword: 'oldpass1', newPassword: 'newpass1' }).expect(200)
-    await request(app).post('/api/auth/login').send({ id: 'meera@test.local', password: 'newpass1' }).expect(200)
+    const changed = await request(app).post('/api/auth/login').send({ id: 'meera@test.local', password: 'newpass1' }).expect(200)
+    assert.equal(changed.body.otpRequired, true, 'the new password passes the first step')
   })
 
   test('forgot and reset password', async () => {
@@ -194,7 +255,8 @@ describe('accounts', () => {
     await request(app).post('/api/auth/reset-password').send({ token: 'a'.repeat(64), password: 'resetpw1' }).expect(400)
     await request(app).post('/api/auth/reset-password').send({ token, password: 'resetpw1' }).expect(200)
     await request(app).post('/api/auth/reset-password').send({ token, password: 'again123' }).expect(400) // single use
-    await request(app).post('/api/auth/login').send({ id: 'meera@test.local', password: 'resetpw1' }).expect(200)
+    const reset = await request(app).post('/api/auth/login').send({ id: 'meera@test.local', password: 'resetpw1' }).expect(200)
+    assert.equal(reset.body.otpRequired, true)
   })
 
   test('address book keeps one default', async () => {

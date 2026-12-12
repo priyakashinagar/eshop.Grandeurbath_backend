@@ -189,6 +189,7 @@ r.post('/reviews/:id/helpful', voteLimiter, async (req, res) => {
   if (!/^[a-f0-9]{24}$/.test(req.params.id)) throw new HttpError(404, 'Review not found')
   const review = await Review.findOneAndUpdate({ _id: req.params.id, approved: true }, { $inc: { helpful: 1 } }, { new: true })
   if (!review) throw new HttpError(404, 'Review not found')
+  emit('review.helpful', { entity: { type: 'review', id: review._id.toString() }, data: { product: review.product, helpful: review.helpful } })
   res.json({ ok: true, helpful: review.helpful })
 })
 

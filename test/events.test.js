@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import request from 'supertest'
+import { signUp } from './helpers.js'
 
 process.env.NODE_ENV = 'test'
 const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
@@ -10,7 +11,7 @@ const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
 // Orders need a logged-in customer
 let buyer
 const makeBuyer = async (app, request) => {
-  const res = await request(app).post('/api/auth/signup').send({ name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
+  const res = await signUp(app, request, { name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
   return { Authorization: `Bearer ${res.body.token}` }
 }
 
@@ -58,9 +59,9 @@ describe('API logs', () => {
   })
 
   test('passwords and tokens never reach the logs', async () => {
-    await request(app).post('/api/auth/signup').send({ name: 'Log Tester', mobile: '9833300000', email: 'logs@test.local', password: 'supersecret1' }).expect(201)
+    await signUp(app, request, { name: 'Log Tester', mobile: '9833300000', email: 'logs@test.local', password: 'supersecret1' })
     await settle()
-    const log = await ApiLog.findOne({ path: '/api/auth/signup', status: 201, 'body.email': 'logs@test.local' }).lean()
+    const log = await ApiLog.findOne({ path: '/api/auth/signup', status: 200, 'body.email': 'logs@test.local' }).lean()
     assert.equal(log.body.password, '[redacted]')
     assert.equal(log.body.email, 'logs@test.local')
     const all = JSON.stringify(await ApiLog.find().lean()) + JSON.stringify(await EventLog.find().lean())
@@ -76,10 +77,19 @@ describe('API logs', () => {
   })
 })
 
+
+// Customers log in with the password and then the emailed code (tests read it from the X-Test-Otp header)
+async function loginToken(id, password) {
+  const first = await request(app).post('/api/auth/login').send({ id, password })
+  if (!first.body.otpRequired) return first.body.token
+  const second = await request(app).post('/api/auth/login/verify').send({ challenge: first.body.challenge, code: first.headers['x-test-otp'] })
+  return second.body.token
+}
+
 describe('event logs', () => {
   test('login and failed login are recorded', async () => {
     await request(app).post('/api/auth/login').send({ id: 'logs@test.local', password: 'wrong-one' }).expect(401)
-    await request(app).post('/api/auth/login').send({ id: 'logs@test.local', password: 'supersecret1' }).expect(200)
+    assert.ok(await loginToken('logs@test.local', 'supersecret1'))
     await settle()
     const failed = await EventLog.findOne({ name: 'auth.login_failed' }).lean()
     assert.equal(failed.data.reason, 'wrong_password')
@@ -126,7 +136,7 @@ describe('event logs', () => {
 describe('admin log APIs', () => {
   test('only admins can read logs', async () => {
     await request(app).get('/api/admin/logs/api').expect(401)
-    const user = (await request(app).post('/api/auth/login').send({ id: 'logs@test.local', password: 'supersecret1' })).body.token
+    const user = await loginToken('logs@test.local', 'supersecret1')
     await request(app).get('/api/admin/logs/events').set('Authorization', `Bearer ${user}`).expect(403)
   })
 

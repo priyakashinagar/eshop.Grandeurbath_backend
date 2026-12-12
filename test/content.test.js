@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import request from 'supertest'
+import { signUp } from './helpers.js'
 
 process.env.NODE_ENV = 'test'
 const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
@@ -10,7 +11,7 @@ const ADMIN = { email: 'admin@test.local', password: 'admin12345' }
 // Orders need a logged-in customer
 let buyer
 const makeBuyer = async (app, request) => {
-  const res = await request(app).post('/api/auth/signup').send({ name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
+  const res = await signUp(app, request, { name: 'Test Buyer Account', mobile: '9700000001', email: 'buyer.account@test.local', password: 'buyerpass1' })
   return { Authorization: `Bearer ${res.body.token}` }
 }
 

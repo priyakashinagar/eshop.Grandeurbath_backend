@@ -111,6 +111,14 @@ export const mails = {
       html: layout('Your login code', `<p>Use this code to log in. It is valid for ${minutes} minutes.</p><p style="font-size:30px;font-weight:bold;letter-spacing:8px;margin:16px 0">${code}</p><p style="font-size:12px;color:#666">Never share this code. If you did not try to log in, you can ignore this email.</p>`),
     }),
 
+  signupOtp: (to, code, minutes) =>
+    sendMail({
+      to,
+      subject: `${code} is your Grandeur Bath sign-up code`,
+      text: `Your Grandeur Bath sign-up code is ${code}. It is valid for ${minutes} minutes. Do not share it with anyone.`,
+      html: layout('Confirm your email', `<p>Use this code to finish creating your Grandeur Bath account. It is valid for ${minutes} minutes.</p><p style="font-size:30px;font-weight:bold;letter-spacing:8px;margin:16px 0">${code}</p><p style="font-size:12px;color:#666">Never share this code. If you did not sign up, you can ignore this email.</p>`),
+    }),
+
   backInStock: (p, email) =>
     sendMail({
       to: email,

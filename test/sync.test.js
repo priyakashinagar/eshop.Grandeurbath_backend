@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { MongoMemoryServer } from 'mongodb-memory-server'
 import request from 'supertest'
+import { signUp } from './helpers.js'
 
 process.env.NODE_ENV = 'test'
 process.env.CRON_SECRET = 'cron-test-secret'
@@ -261,7 +262,7 @@ describe('orders of ERP products', () => {
   test('keep the ERP photo on the order item', async () => {
     const p = await Product.findOne({ code: '12927IN-AF' })
     await Product.updateOne({ _id: p._id }, { $set: { erpImage: 'https://example.com/faucet.jpg', images: [], stock: 5, showOnWebsite: true } })
-    const signup = await request(app).post('/api/auth/signup').send({ name: 'Photo Buyer', mobile: '9811177700', email: 'photo@test.local', password: 'photo123' }).expect(201)
+    const signup = await signUp(app, request, { name: 'Photo Buyer', mobile: '9811177700', email: 'photo@test.local', password: 'photo123' })
     const order = (
       await request(app)
         .post('/api/orders')
