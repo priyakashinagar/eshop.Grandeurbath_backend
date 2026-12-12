@@ -273,3 +273,15 @@ describe('orders of ERP products', () => {
     assert.deepEqual(order.items[0].images, ['https://example.com/faucet.jpg'])
   })
 })
+
+describe('website speed and photos', () => {
+  test('product list and storefront can be cached by the CDN; http photos become https', async () => {
+    const list = await request(app).get('/api/products').expect(200)
+    assert.match(list.headers['cache-control'], /s-maxage=60/)
+    const sf = await request(app).get('/api/storefront').expect(200)
+    assert.match(sf.headers['cache-control'], /s-maxage=60/)
+    const admin2 = await request(app).get('/api/admin/products').set(admin).expect(200)
+    assert.doesNotMatch(admin2.headers['cache-control'] || '', /public/, 'admin data is never shared')
+    assert.equal(sync.publicImage('http://kohler.scene7.com/is/image/x'), 'https://kohler.scene7.com/is/image/x')
+  })
+})

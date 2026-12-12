@@ -45,7 +45,8 @@ export function cleanName(v) {
 // Images on this computer or a local network (e.g. http://localhost:5173/...) only work on the PC that saved them,
 // and browsers ask shoppers for a permission when a site loads them, so they are ignored
 const LOCAL_HOST = /^(https?:)?\/\/(localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}|\[::1\])(?=[:/]|$)/i
-export const publicImage = (url) => (url && !LOCAL_HOST.test(url) ? url : undefined)
+// http:// photos are blocked on the https website (mixed content), so they are asked for over https
+export const publicImage = (url) => (url && !LOCAL_HOST.test(url) ? url.replace(/^http:\/\//i, 'https://') : undefined)
 
 export const priceFor = (mrp, discount) => Math.round(mrp * (1 - Math.min(Math.max(discount || 0, 0), 100) / 100))
 

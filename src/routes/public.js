@@ -44,10 +44,15 @@ const counts = (list, key) => Object.entries(list.reduce((m, p) => (p[key] ? { .
 
 // GET /products: only what the admin allows. With no query it returns the whole allowed list (the website
 // filters in the browser); with query params it filters, sorts and pages on the server and adds filter counts.
+// The full product list and the storefront are the same for every shopper: Vercel's CDN keeps them for a minute
+// (and serves the last copy while it refreshes), so the website opens fast and a sleeping server is not hit first.
+// Admin changes show on the website within about a minute.
+const shared = (res) => res.set('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=600')
+
 r.get('/products', validate(listQuery, 'query'), async (req, res) => {
   const f = req.validQuery
   let list = await websiteProducts()
-  if (!Object.keys(f).length) return res.json({ ok: true, total: list.length, products: list.map((p) => p.toPublic()) })
+  if (!Object.keys(f).length) return shared(res).json({ ok: true, total: list.length, products: list.map((p) => p.toPublic()) })
 
   if (f.q) {
     const words = f.q.toLowerCase().split(/\s+/).filter(Boolean)
@@ -105,6 +110,7 @@ r.get('/banners', async (_req, res) => {
 
 // One call for everything the website needs besides products
 r.get('/storefront', async (_req, res) => {
+  shared(res)
   const now = new Date()
   const [allCats, brandList, bannerList, s, couponList, content] = await Promise.all([
     Category.find({ active: true }).sort({ order: 1, label: 1 }),
